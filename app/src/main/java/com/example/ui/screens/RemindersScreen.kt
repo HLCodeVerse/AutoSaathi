@@ -79,7 +79,8 @@ fun RemindersScreen(
     onLogOpened: (studentId: String, type: TemplateType, channel: MessageChannel, text: String) -> Unit,
     onOpenSubscription: () -> Unit,
     onBack: () -> Unit,
-    allowQrShare: Boolean = true
+    allowQrShare: Boolean = true,
+    customAppName: String = ""
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -103,7 +104,8 @@ fun RemindersScreen(
                         upiId = driver?.upiId.orEmpty(),
                         amountPaise = row.totalDuePaise,
                         accentColorInt = accentInt,
-                        onAccentColorInt = onAccentInt
+                        onAccentColorInt = onAccentInt,
+                        customBrandName = customAppName
                     )
                 }
                 if (file != null && IntentHelpers.shareQrImageToWhatsApp(context, row.primaryWhatsapp.ifBlank { row.primaryParentPhone }, msg, file)) {

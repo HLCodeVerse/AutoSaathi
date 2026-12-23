@@ -537,7 +537,10 @@ fun ReportsScreen(
     ledger: List<InvoiceLedgerRow>,
     payments: List<PaymentEntity>,
     expenses: List<ExpenseEntity>,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    driverName: String = "",
+    vehicleNo: String = "",
+    customAppName: String = ""
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -642,8 +645,14 @@ fun ReportsScreen(
                         val rows = payments.filter { it.paidOn.startsWith(selectedMonth) }.map { p ->
                             listOf(p.paidOn, p.receiptNo, p.mode, MoneyAndDates.formatPaise(p.amountPaise))
                         }
-                        ReportExporter.exportPdf(context, "collection_$selectedMonth", "AutoSaathi Collection", monthLabel, listOf("Date", "Receipt", "Mode", "Amount"), rows)
-                            ?.let { IntentHelpers.shareFile(context, it, "application/pdf", s.exportPdf) }
+                        ReportExporter.exportPdf(
+                            context, "collection_$selectedMonth",
+                            "Collection Report", monthLabel,
+                            listOf("Date", "Receipt", "Mode", "Amount"), rows,
+                            customBrandName = customAppName,
+                            driverName = driverName,
+                            vehicleNo = vehicleNo
+                        )?.let { IntentHelpers.shareFile(context, it, "application/pdf", s.exportPdf) }
                     },
                     onCsv = {
                         val rows = payments.filter { it.paidOn.startsWith(selectedMonth) }.map { p ->
@@ -662,8 +671,14 @@ fun ReportsScreen(
                         val rows = ledger.filter { it.totalDuePaise > 0 }.map { r ->
                             listOf(r.studentName, r.primaryParentPhone, r.status.name, MoneyAndDates.formatPaise(r.totalDuePaise))
                         }
-                        ReportExporter.exportPdf(context, "dues_$selectedMonth", "AutoSaathi Dues", monthLabel, listOf("Student", "Phone", "Status", "Due"), rows)
-                            ?.let { IntentHelpers.shareFile(context, it, "application/pdf", s.exportPdf) }
+                        ReportExporter.exportPdf(
+                            context, "dues_$selectedMonth",
+                            "Dues Report", monthLabel,
+                            listOf("Student", "Phone", "Status", "Due"), rows,
+                            customBrandName = customAppName,
+                            driverName = driverName,
+                            vehicleNo = vehicleNo
+                        )?.let { IntentHelpers.shareFile(context, it, "application/pdf", s.exportPdf) }
                     },
                     onCsv = {
                         val rows = ledger.filter { it.totalDuePaise > 0 }.map { r ->
@@ -683,8 +698,14 @@ fun ReportsScreen(
                         val rows = todayAttendance.map { a ->
                             listOf(a.date, stMap[a.studentId]?.name ?: "-", a.trip, a.status)
                         }
-                        ReportExporter.exportPdf(context, "attendance_${MoneyAndDates.todayIso()}", "AutoSaathi Attendance", MoneyAndDates.todayIso(), listOf("Date", "Student", "Trip", "Status"), rows)
-                            ?.let { IntentHelpers.shareFile(context, it, "application/pdf", s.exportPdf) }
+                        ReportExporter.exportPdf(
+                            context, "attendance_${MoneyAndDates.todayIso()}",
+                            "Attendance Snapshot", MoneyAndDates.todayIso(),
+                            listOf("Date", "Student", "Trip", "Status"), rows,
+                            customBrandName = customAppName,
+                            driverName = driverName,
+                            vehicleNo = vehicleNo
+                        )?.let { IntentHelpers.shareFile(context, it, "application/pdf", s.exportPdf) }
                     },
                     onCsv = {
                         val stMap = students.associateBy { it.id }
@@ -706,8 +727,14 @@ fun ReportsScreen(
                             listOf("Expenses", MoneyAndDates.formatPaise(monthExpenses)),
                             listOf("Net Profit", MoneyAndDates.formatPaise(monthCollected - monthExpenses))
                         )
-                        ReportExporter.exportPdf(context, "profit_$selectedMonth", "AutoSaathi Profit", monthLabel, listOf("Item", "Amount"), rows)
-                            ?.let { IntentHelpers.shareFile(context, it, "application/pdf", s.exportPdf) }
+                        ReportExporter.exportPdf(
+                            context, "profit_$selectedMonth",
+                            "Profit & Loss Report", monthLabel,
+                            listOf("Item", "Amount"), rows,
+                            customBrandName = customAppName,
+                            driverName = driverName,
+                            vehicleNo = vehicleNo
+                        )?.let { IntentHelpers.shareFile(context, it, "application/pdf", s.exportPdf) }
                     },
                     onCsv = {
                         val rows = listOf(

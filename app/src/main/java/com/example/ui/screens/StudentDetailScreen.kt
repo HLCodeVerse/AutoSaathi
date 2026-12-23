@@ -226,7 +226,8 @@ fun StudentDetailScreen(
                     upiId = driver?.upiId.orEmpty(),
                     amountPaise = dueAmt,
                     accentColorInt = accentInt,
-                    onAccentColorInt = onAccentInt
+                    onAccentColorInt = onAccentInt,
+                    customBrandName = prefsState.customAppName
                 )
             }
             if (file != null) {

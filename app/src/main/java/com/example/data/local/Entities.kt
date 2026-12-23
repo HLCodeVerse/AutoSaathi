@@ -280,5 +280,8 @@ data class SubscriptionPaymentEntity(
     val utr: String,
     val status: String, // "pending" | "approved" | "rejected"
     val submittedAtMs: Long,
-    val reviewedAtMs: Long? = null
+    val reviewedAtMs: Long? = null,
+    val planCode: String = "premium",
+    val receiptUrl: String? = null,
+    val localReceiptPath: String? = null
 )

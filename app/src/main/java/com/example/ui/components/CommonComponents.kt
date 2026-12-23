@@ -370,38 +370,108 @@ fun SubscriptionReadOnlyBanner(
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
+    val reduced = LocalReducedMotion.current
     val showBanner = eval.isReadOnly || eval.status == SubscriptionAccessStatus.GRACE || eval.expiresSoon
     if (!showBanner) return
 
-    val (bg, fg, icon, text) = when (eval.status) {
-        SubscriptionAccessStatus.BLOCKED -> Quad(c.redBg, c.red, Icons.Rounded.Lock, s.accountBlocked)
-        SubscriptionAccessStatus.CLOCK_TAMPERED -> Quad(c.redBg, c.red, Icons.Rounded.WarningAmber, s.clockChangedBanner)
-        SubscriptionAccessStatus.ONLINE_CHECK_REQUIRED -> Quad(c.amberBg, c.amber, Icons.Rounded.CloudOff, s.onlineCheckBanner)
-        SubscriptionAccessStatus.EXPIRED_READ_ONLY -> Quad(c.redBg, c.red, Icons.Rounded.Lock, s.readOnlyBanner)
-        SubscriptionAccessStatus.GRACE -> Quad(c.amberBg, c.amber, Icons.Rounded.WarningAmber, s.graceDaysLeftFmt.format(eval.daysRemaining))
-        else -> Quad(c.amberBg, c.amber, Icons.Rounded.WarningAmber, s.planExpiresSoonFmt.format(eval.daysRemaining))
+    val isUrgent = eval.isReadOnly || eval.status == SubscriptionAccessStatus.GRACE || eval.daysRemaining <= 2L
+    val (bg, fg, icon, titleText, subtitleText) = when (eval.status) {
+        SubscriptionAccessStatus.BLOCKED -> Quint(
+            c.redBg, c.red, Icons.Rounded.Lock,
+            s.accountBlocked, "Contact support or renew to restore access"
+        )
+        SubscriptionAccessStatus.CLOCK_TAMPERED -> Quint(
+            c.redBg, c.red, Icons.Rounded.WarningAmber,
+            s.clockChangedBanner, "Restore automatic date & time, then sync"
+        )
+        SubscriptionAccessStatus.ONLINE_CHECK_REQUIRED -> Quint(
+            c.amberBg, c.amber, Icons.Rounded.CloudOff,
+            s.onlineCheckBanner, "Connect to internet once to verify your plan"
+        )
+        SubscriptionAccessStatus.EXPIRED_READ_ONLY -> Quint(
+            c.redBg, c.red, Icons.Rounded.Lock,
+            s.readOnlyBanner, "Renew now & upload receipt to unlock instantly after verification"
+        )
+        SubscriptionAccessStatus.GRACE -> Quint(
+            c.redBg, c.red, Icons.Rounded.WarningAmber,
+            s.graceDaysLeftFmt.format(eval.daysRemaining), "Renew now to avoid read-only lock"
+        )
+        else -> {
+            val dayText = if (eval.daysRemaining <= 1L) "Expires tomorrow!" else "Plan ends in ${eval.daysRemaining} days"
+            val sub = if (eval.isTrial) "Free trial ending soon • Pick a plan to continue" else "Renew early so your app never locks"
+            Quint(
+                if (isUrgent) c.redBg else c.amberBg,
+                if (isUrgent) c.red else c.amber,
+                Icons.Rounded.WarningAmber,
+                dayText,
+                sub
+            )
+        }
     }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onOpenSubscription() },
-        shape = RoundedCornerShape(14.dp),
-        color = bg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.25f))
+    val ctaLabel = when (eval.status) {
+        SubscriptionAccessStatus.ONLINE_CHECK_REQUIRED, SubscriptionAccessStatus.CLOCK_TAMPERED -> "Fix"
+        else -> "Renew"
+    }
+
+    androidx.compose.animation.AnimatedVisibility(
+        visible = true,
+        enter = androidx.compose.animation.fadeIn(tween(if (reduced) 0 else 250)) +
+            androidx.compose.animation.expandVertically(tween(if (reduced) 0 else 250))
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .clickable { onOpenSubscription() },
+            shape = RoundedCornerShape(18.dp),
+            color = bg,
+            border = BorderStroke(1.2.dp, fg.copy(alpha = 0.28f))
         ) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                color = fg,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(fg.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = fg.copy(alpha = 0.85f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = fg
+                ) {
+                    Text(
+                        text = ctaLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -443,6 +513,7 @@ fun LanguageSelectorChips(
 }
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+private data class Quint<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
 @Composable
 fun DriverProfileEditDialog(
@@ -450,26 +521,65 @@ fun DriverProfileEditDialog(
     currentPhone: String,
     currentVehicleNo: String,
     currentUpiId: String,
+    currentCustomAppName: String = "",
     onDismiss: () -> Unit,
-    onSave: (name: String, phone: String, vehicleNo: String, upiId: String) -> Unit
+    onSave: (name: String, phone: String, vehicleNo: String, upiId: String) -> Unit,
+    onSaveCustomAppName: (String) -> Unit = {}
 ) {
     val s = LocalStrings.current
     var name by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(currentName) }
+    var customAppName by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(currentCustomAppName) }
     var phone by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(currentPhone) }
     var vehicleNo by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(currentVehicleNo) }
     var upiId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(currentUpiId) }
     var upiError by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
 
+    val previewBrand = customAppName.trim().ifBlank { "AutoSaathi" }
+    val previewDriver = name.trim().ifBlank { "Driver Name" }
+
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = s.edit,
+                text = "Edit Profile & Branding",
                 style = MaterialTheme.typography.headlineSmall
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = customAppName,
+                    onValueChange = { customAppName = it.take(32) },
+                    label = { Text("Business / App Display Name") },
+                    placeholder = { Text("e.g. Maa Tarini Auto Service") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Receipt / PDF / QR Preview",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "$previewBrand • $previewDriver • AutoSaathi",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 androidx.compose.material3.OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -519,6 +629,7 @@ fun DriverProfileEditDialog(
                         upiError = true
                         return@TextButton
                     }
+                    onSaveCustomAppName(customAppName.trim())
                     onSave(name.trim(), phone.trim(), vehicleNo.trim(), trimmedUpi)
                     onDismiss()
                 }

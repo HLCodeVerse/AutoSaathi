@@ -120,7 +120,7 @@ object SubscriptionGuard {
                 daysRemaining = daysLeft,
                 expiryEpochMs = effectiveExpiry,
                 isTrial = isTrial,
-                expiresSoon = daysLeft <= 3L
+                expiresSoon = daysLeft <= 7L
             )
             effectiveNowMs <= graceEndMs -> {
                 val graceDaysLeft = ceil((graceEndMs - effectiveNowMs).toDouble() / MS_PER_DAY.toDouble()).toLong()

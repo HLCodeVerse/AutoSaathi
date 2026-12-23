@@ -112,11 +112,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Native flagship Android app Login / Register screen:
- * - Full-bleed edge-to-edge top hero zone running right behind transparent status bar
- * - Full-width rounded-top native bottom sheet anchored flush to screen edges
- * - Dynamic system bar icons: white icons over dark hero, theme-matched icons over nav bar
- * - Zero website-style floating box; zero language selector
+ * Modern AutoSaathi Login / Register experience:
+ * - Animated atmospheric gradient + subtle floating route arcs & orbs Canvas
+ * - Sleek rounded emblem & crisp wordmark
+ * - Smooth spring-animated Sign In / Register switcher and elevated form sheet
+ * - Clean minimal footer (no feature strip, no language selector)
  */
 @Composable
 fun AuthScreen(
@@ -133,7 +133,6 @@ fun AuthScreen(
     val reduced = LocalReducedMotion.current
     val focusManager = LocalFocusManager.current
 
-    // White battery/clock/network icons over the dark top hero; sheet-matched icons at bottom
     OverrideSystemBarIcons(darkStatusIcons = false, darkNavIcons = !c.isDark)
 
     var isRegister by remember { mutableStateOf(false) }
@@ -144,19 +143,28 @@ fun AuthScreen(
     var entered by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        delay(40L)
+        delay(50L)
         entered = true
     }
 
-    val pulse = rememberInfiniteTransition(label = "nativeHeroPulse")
-    val heroScale by pulse.animateFloat(
-        initialValue = 1.00f,
-        targetValue = 1.05f,
+    val motion = rememberInfiniteTransition(label = "authAtmo")
+    val drift by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(9000, easing = FastOutSlowInEasing),
+            animation = tween(8500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "heroScale"
+        label = "drift"
+    )
+    val haloScale by motion.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "halo"
     )
 
     val submitAction = {
@@ -173,434 +181,431 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0C1018))
-    ) {
-        // 1. Full-bleed edge-to-edge top hero artwork
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(340.dp)
-                .align(Alignment.TopCenter)
-        ) {
-            Image(
-                painter = painterResource(R.drawable.img_auto_hero_1797938750239),
-                contentDescription = s.appName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (!reduced) {
-                            scaleX = heroScale
-                            scaleY = heroScale
-                        }
-                    }
-            )
-            // Rich atmospheric scrim ensuring white status bar & hero copy stay razor-sharp
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xBB090C14),
-                                Color(0x78090C14),
-                                primary.copy(alpha = 0.24f),
-                                Color(0xF5090C14)
-                            )
-                        )
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF0A0F1D),
+                        Color(0xFF111A2E),
+                        Color(0xFF0E1525)
                     )
+                )
             )
+    ) {
+        // Subtle animated atmospheric orbs & curved route path backdrop
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val d = if (reduced) 0.4f else drift
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        c.accent.copy(alpha = 0.22f),
+                        Color.Transparent
+                    ),
+                    center = androidx.compose.ui.geometry.Offset(size.width * (0.2f + 0.14f * d), size.height * 0.16f),
+                    radius = size.width * 0.58f
+                ),
+                center = androidx.compose.ui.geometry.Offset(size.width * (0.2f + 0.14f * d), size.height * 0.16f),
+                radius = size.width * 0.58f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primary.copy(alpha = 0.26f),
+                        Color.Transparent
+                    ),
+                    center = androidx.compose.ui.geometry.Offset(size.width * (0.86f - 0.12f * d), size.height * 0.26f),
+                    radius = size.width * 0.52f
+                ),
+                center = androidx.compose.ui.geometry.Offset(size.width * (0.86f - 0.12f * d), size.height * 0.26f),
+                radius = size.width * 0.52f
+            )
+            val routePath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(-40f, size.height * 0.29f)
+                cubicTo(
+                    size.width * 0.30f, size.height * (0.14f + 0.04f * d),
+                    size.width * 0.68f, size.height * (0.37f - 0.04f * d),
+                    size.width + 40f, size.height * 0.21f
+                )
+            }
+            drawPath(
+                path = routePath,
+                color = Color.White.copy(alpha = 0.09f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 3f,
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(16f, 14f), 0f)
+                )
+            )
+        }
 
-            // Top Brand Identity anchored cleanly below status bar
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Hero Brand Zone
             AnimatedVisibility(
                 visible = entered,
-                enter = fadeIn(tween(420)) + slideInVertically(tween(420)) { -it / 4 },
+                enter = fadeIn(tween(500)) + slideInVertically(tween(500)) { -it / 3 },
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(104.dp)
+                                .graphicsLayer {
+                                    val sc = if (reduced) 1f else haloScale
+                                    scaleX = sc
+                                    scaleY = sc
+                                }
+                                .clip(RoundedCornerShape(34.dp))
+                                .background(c.accent.copy(alpha = 0.16f))
+                        )
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(26.dp),
                             color = c.accent,
-                            shadowElevation = 6.dp,
-                            modifier = Modifier.size(48.dp)
+                            shadowElevation = 14.dp,
+                            modifier = Modifier.size(76.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.DirectionsCar,
                                     contentDescription = s.appName,
                                     tint = c.onAccent,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color.White.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = c.accent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "3-Day Free Trial",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
+                                    modifier = Modifier.size(40.dp)
                                 )
                             }
                         }
                     }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = s.appName,
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = Color.White
-                        )
-                        Text(
-                            text = s.tagline,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.84f)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. Full-Width Bottom-Docked Native App Sheet (flush to left, right, bottom!)
-        AnimatedVisibility(
-            visible = entered,
-            enter = fadeIn(tween(380, delayMillis = 90)) + slideInVertically(tween(460, delayMillis = 90)) { it / 2 },
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-                color = sheetBg,
-                shadowElevation = 18.dp,
-                tonalElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .imePadding()
-                        .navigationBarsPadding()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp)
-                        .padding(top = 12.dp, bottom = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Native bottom sheet drag handle
-                    Box(
-                        modifier = Modifier
-                            .width(42.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.outlineVariant)
-                    )
 
                     Spacer(Modifier.height(18.dp))
 
-                    // Title + subtitle
+                    Text(
+                        text = s.appName,
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.8).sp
+                        ),
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Your smart school auto companion",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White.copy(alpha = 0.72f),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // Elevated Bottom Auth Sheet
+            AnimatedVisibility(
+                visible = entered,
+                enter = fadeIn(tween(420, delayMillis = 120)) +
+                    slideInVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessLow
+                        )
+                    ) { it / 2 },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
+                    color = sheetBg,
+                    shadowElevation = 24.dp,
+                    tonalElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .imePadding()
+                            .navigationBarsPadding()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 24.dp)
+                            .padding(top = 12.dp, bottom = 26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        AnimatedContent(
-                            targetState = isRegister,
-                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
-                            label = "authHeading"
-                        ) { reg ->
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.outlineVariant)
+                        )
+
+                        Spacer(Modifier.height(20.dp))
+
+                        // Heading
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AnimatedContent(
+                                targetState = isRegister,
+                                transitionSpec = {
+                                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 4 }) togetherWith
+                                        fadeOut(tween(140))
+                                },
+                                label = "authHeading"
+                            ) { reg ->
+                                Text(
+                                    text = if (reg) "Create Driver Account" else "Welcome back",
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = onSheet
+                                )
+                            }
                             Text(
-                                text = if (reg) "Create Driver Account" else "Welcome back",
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = onSheet
-                            )
-                        }
-                        AnimatedContent(
-                            targetState = isRegister,
-                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
-                            label = "authSub"
-                        ) { reg ->
-                            Text(
-                                text = if (reg) "Set up your auto business in seconds" else "Sign in to manage trips, students & fees",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = if (isRegister) "Register with your email to get started" else "Sign in to open your daily dashboard",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = muted
                             )
                         }
-                    }
 
-                    Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(20.dp))
 
-                    // Native Sliding Pill Switcher
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
-                            .padding(4.dp)
-                    ) {
-                        val halfWidth = maxWidth / 2
-                        val pillOffset by animateDpAsState(
-                            targetValue = if (isRegister) halfWidth else 0.dp,
-                            animationSpec = if (reduced) tween(0) else spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
-                            label = "nativeTabOffset"
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = c.accent,
-                            shadowElevation = 2.dp,
+                        // Animated Sliding Tab Switcher
+                        BoxWithConstraints(
                             modifier = Modifier
-                                .offset(x = pillOffset)
-                                .width(halfWidth)
-                                .height(42.dp)
-                        ) {}
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            Box(
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                .padding(4.dp)
+                        ) {
+                            val halfWidth = maxWidth / 2
+                            val pillOffset by animateDpAsState(
+                                targetValue = if (isRegister) halfWidth else 0.dp,
+                                animationSpec = if (reduced) tween(0) else spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "authTabPill"
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(13.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = 3.dp,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        isRegister = false
-                                        onClearError()
-                                    }
-                                    .testTag("auth_tab_signin"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = s.signIn,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = if (!isRegister) c.onAccent else muted,
-                                    maxLines = 1
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        isRegister = true
-                                        onClearError()
-                                    }
-                                    .testTag("auth_tab_register"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = s.createAccount,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isRegister) c.onAccent else muted,
-                                    maxLines = 1
-                                )
+                                    .offset(x = pillOffset)
+                                    .width(halfWidth)
+                                    .height(44.dp)
+                            ) {}
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .clickable {
+                                            isRegister = false
+                                            onClearError()
+                                        }
+                                        .testTag("auth_tab_signin"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = s.signIn,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (!isRegister) FontWeight.ExtraBold else FontWeight.SemiBold
+                                        ),
+                                        color = if (!isRegister) onSheet else muted,
+                                        maxLines = 1
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .clickable {
+                                            isRegister = true
+                                            onClearError()
+                                        }
+                                        .testTag("auth_tab_register"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = s.createAccount,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (isRegister) FontWeight.ExtraBold else FontWeight.SemiBold
+                                        ),
+                                        color = if (isRegister) onSheet else muted,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(18.dp))
 
-                    val fieldColors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                        focusedLabelColor = primary,
-                        cursorColor = primary
-                    )
+                        val fieldColors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            focusedLabelColor = primary,
+                            cursorColor = primary
+                        )
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AnimatedVisibility(
-                            visible = isRegister,
-                            enter = expandVertically(tween(240)) + fadeIn(tween(200)),
-                            exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            AnimatedVisibility(
+                                visible = isRegister,
+                                enter = expandVertically(tween(260)) + fadeIn(tween(220)),
+                                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                            ) {
+                                OutlinedTextField(
+                                    value = name,
+                                    onValueChange = { name = it; onClearError() },
+                                    label = { Text(s.driverName) },
+                                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    singleLine = true,
+                                    colors = fieldColors,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_name_input")
+                                )
+                            }
+
                             OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it; onClearError() },
-                                label = { Text(s.driverName) },
-                                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                value = email,
+                                onValueChange = { email = it; onClearError() },
+                                label = { Text(s.email) },
+                                leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Email,
+                                    imeAction = ImeAction.Next
+                                ),
                                 singleLine = true,
                                 colors = fieldColors,
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("auth_name_input")
+                                    .testTag("auth_email_input")
                             )
-                        }
 
-                        OutlinedTextField(
-                            value = email,
-                            onValueChange = { email = it; onClearError() },
-                            label = { Text(s.email) },
-                            leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Email,
-                                imeAction = ImeAction.Next
-                            ),
-                            singleLine = true,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_email_input")
-                        )
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it; onClearError() },
+                                label = { Text(s.password) },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { showPassword = !showPassword },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle password"
+                                        )
+                                    }
+                                },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { if (!busy) submitAction() }),
+                                singleLine = true,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("auth_password_input")
+                            )
 
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it; onClearError() },
-                            label = { Text(s.password) },
-                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = { showPassword = !showPassword },
-                                    modifier = Modifier.size(48.dp)
+                            AnimatedVisibility(visible = !errorText.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = c.redBg,
+                                    border = BorderStroke(1.dp, c.red.copy(alpha = 0.28f)),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Icon(
-                                        if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = "Toggle password"
-                                    )
-                                }
-                            },
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(onDone = { if (!busy) submitAction() }),
-                            singleLine = true,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_password_input")
-                        )
-
-                        AnimatedVisibility(visible = !errorText.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = c.redBg,
-                                border = BorderStroke(1.dp, c.red.copy(alpha = 0.28f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = errorText.orEmpty(),
-                                    color = c.red,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(4.dp))
-
-                        // Full-width thumb-zone native CTA
-                        Surface(
-                            onClick = submitAction,
-                            enabled = !busy,
-                            shape = RoundedCornerShape(18.dp),
-                            color = c.accent,
-                            shadowElevation = 4.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .testTag("auth_submit_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                if (busy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        strokeWidth = 2.5.dp,
-                                        color = c.onAccent
-                                    )
-                                } else {
                                     Text(
-                                        text = if (isRegister) s.createAccount else s.signIn,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = c.onAccent
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = null,
-                                        tint = c.onAccent,
-                                        modifier = Modifier.size(20.dp)
+                                        text = errorText.orEmpty(),
+                                        color = c.red,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                                     )
                                 }
                             }
+
+                            Spacer(Modifier.height(6.dp))
+
+                            Surface(
+                                onClick = submitAction,
+                                enabled = !busy,
+                                shape = RoundedCornerShape(18.dp),
+                                color = c.accent,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(58.dp)
+                                    .testTag("auth_submit_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(22.dp),
+                                            strokeWidth = 2.5.dp,
+                                            color = c.onAccent
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (isRegister) s.createAccount else s.signIn,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = c.onAccent
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                            contentDescription = null,
+                                            tint = c.onAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
 
-                    Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(14.dp))
 
-                    // Subtle native capability strip
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        NativeFeatureMini(Icons.Rounded.WifiOff, "Offline-First")
-                        NativeFeatureMini(Icons.Rounded.CloudDone, "Auto Sync")
-                        NativeFeatureMini(Icons.Rounded.Security, "PIN Lock")
+                        Text(
+                            text = if (isRegister) "Already have an account? Switch to Sign In" else "New driver? Create an account in seconds",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = muted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    isRegister = !isRegister
+                                    onClearError()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun NativeFeatureMini(
-    icon: ImageVector,
-    label: String
-) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = muted,
-            maxLines = 1
-        )
     }
 }
 

@@ -66,7 +66,7 @@ class ReminderWorker(
             )
         }
 
-        // Subscription expiry 3-day warning
+        // Subscription expiry reminder (fires once per day whenever plan ends within 7 days, in grace, or expired)
         val sub = app.database.dao().getSubscription(driverId)
         val eval = SubscriptionGuard.evaluate(
             trialEndsAtMs = sub?.trialEndsAtMs,
@@ -78,17 +78,30 @@ class ReminderWorker(
             currentElapsedRealtimeMs = SystemClock.elapsedRealtime(),
             lastOnlineCheckMs = prefs.lastOnlineCheckMs
         )
-        if (eval.expiresSoon && nowTime.hour == 10) {
+        val todayIso = today.toString()
+        val shouldNotifyExpiry = (eval.expiresSoon || eval.isReadOnly) &&
+            nowTime.hour in 8..20 &&
+            prefs.lastExpiryReminderDate != todayIso
+        if (shouldNotifyExpiry) {
+            val brandLabel = prefs.customAppName.trim().ifBlank { "AutoSaathi" }
+            val (title, body) = when {
+                eval.isReadOnly ->
+                    "$brandLabel • Plan Expired" to
+                        "Your subscription expired. Renew and upload your receipt to unlock AutoSaathi."
+                eval.daysRemaining <= 1L ->
+                    "$brandLabel • Urgent Renewal" to
+                        "Your plan ends tomorrow! Renew now and submit your receipt + UTR to avoid interruption."
+                else ->
+                    "$brandLabel • Plan Ending Soon" to
+                        "Your plan expires in ${eval.daysRemaining} day(s). Renew early to keep writing enabled."
+            }
             postNotification(
                 applicationContext,
                 id = 1004,
-                title = "AutoSaathi Subscription",
-                body = if (eval.isReadOnly) {
-                    "Your plan expired. Open More → Subscription to renew."
-                } else {
-                    "Your plan expires in ${eval.daysRemaining} day(s). Renew to keep writing enabled."
-                }
+                title = title,
+                body = body
             )
+            app.preferences.setLastExpiryReminderDate(todayIso)
         }
 
         return Result.success()

@@ -59,6 +59,8 @@ import com.example.domain.TripType
 import com.example.work.SyncWorker
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -70,6 +72,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class UndoAttendanceAction(
@@ -102,9 +105,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isSyncing = MutableStateFlow(false)
     private val _isOnline = MutableStateFlow(syncRepo.isNetworkAvailable())
+    private val _plansLoading = MutableStateFlow(false)
+    val plansLoading: StateFlow<Boolean> = _plansLoading.asStateFlow()
+    private val _plansError = MutableStateFlow<String?>(null)
+    val plansError: StateFlow<String?> = _plansError.asStateFlow()
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
     private var lastAutoSyncAttemptMs = 0L
+    private var liveSyncJob: Job? = null
+    private val knownPaymentStatuses = mutableMapOf<String, String>()
+    private var hasSeededPaymentStatuses = false
     private val connectivityManager =
         app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -153,10 +163,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        // Observe subscription payment status changes in real time to celebrate approvals immediately
+        viewModelScope.launch {
+            subscriptionPayments.collect { list ->
+                if (!hasSeededPaymentStatuses) {
+                    list.forEach { knownPaymentStatuses[it.id] = it.status.lowercase() }
+                    if (list.isNotEmpty()) hasSeededPaymentStatuses = true
+                } else {
+                    for (pay in list) {
+                        val next = pay.status.lowercase()
+                        val prev = knownPaymentStatuses[pay.id]
+                        if (prev == "pending" && next == "approved") {
+                            val planLabel = prefs.value.subscriptionPlans
+                                .firstOrNull { it.code.equals(pay.planCode, ignoreCase = true) }
+                                ?.name
+                                ?: pay.planCode.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                            SoundEffectsManager.playPayment(prefs.value.soundEffectsEnabled)
+                            toast("Plan Approved! You are now a $planLabel User")
+                        } else if (prev == "pending" && next == "rejected") {
+                            SoundEffectsManager.playError(prefs.value.soundEffectsEnabled)
+                            toast("Payment receipt rejected — please verify UTR and resubmit.")
+                        }
+                        knownPaymentStatuses[pay.id] = next
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Keeps DB changes visible in real time without manual refresh while the app is open.
+     * Pauses automatically when the app moves to the background.
+     */
+    fun setAppForeground(isForeground: Boolean) {
+        if (!isForeground) {
+            liveSyncJob?.cancel()
+            liveSyncJob = null
+            return
+        }
+        if (liveSyncJob?.isActive == true) return
+        liveSyncJob = viewModelScope.launch {
+            var tick = 0
+            while (isActive) {
+                val driverId = prefs.value.driverId
+                if (_isOnline.value && !driverId.isNullOrBlank()) {
+                    if (tick % 3 == 0) {
+                        // Full delta sync (students, attendance, fees, expenses, schools, plans, subscription)
+                        syncNow(silent = true)
+                    } else {
+                        // Fast live refresh for plan approval, owner UPI, and DB plans
+                        runCatching {
+                            if (syncRepo.ensureActiveSession()) {
+                                syncRepo.refreshSubscriptionAndServerTime(driverId)
+                            }
+                        }
+                    }
+                    tick++
+                } else if (_isOnline.value) {
+                    runCatching { syncRepo.refreshSubscriptionPlansNow() }
+                }
+                delay(5_000L)
+            }
+        }
     }
 
     override fun onCleared() {
         super.onCleared()
+        liveSyncJob?.cancel()
         runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
     }
 
@@ -306,7 +379,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         PlanFeatureGate.resolve(
             subscriptionEval.value,
             "premium",
-            com.example.data.local.SubscriptionPlanConfig.defaults()
+            emptyList()
         )
     )
 
@@ -561,6 +634,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { prefsStore.setThemeMode(mode) }
+    }
+
+    fun setCustomAppName(name: String) {
+        viewModelScope.launch { prefsStore.setCustomAppName(name) }
     }
 
     fun setThemeStyle(style: AppThemeStyle) {
@@ -888,19 +965,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshSubscriptionPlans(silent: Boolean = true) {
         if (!syncRepo.isNetworkAvailable()) {
-            if (!silent) toast("Offline — showing saved plans")
+            val msg = "Offline — connect to internet to load live plans"
+            if (prefs.value.subscriptionPlans.isEmpty()) _plansError.value = msg
+            if (!silent) toast(msg)
             return
         }
+        if (_plansLoading.value) return
         viewModelScope.launch {
+            _plansLoading.value = true
+            _plansError.value = null
             syncRepo.refreshSubscriptionPlansNow()
                 .onSuccess { plans ->
+                    _plansError.value = null
                     if (!silent) {
-                        toast(if (plans.isNotEmpty()) "Loaded ${plans.size} plan(s) from cloud" else "No active plans in database")
+                        toast(if (plans.isNotEmpty()) "Loaded ${plans.size} plan(s) from database" else "No active plans found in database")
                     }
                 }
                 .onFailure { err ->
-                    if (!silent) toast("Could not load plans: ${err.message ?: "check connection"}")
+                    val friendly = err.message?.lines()?.firstOrNull()?.take(140) ?: "Check internet connection"
+                    _plansError.value = friendly
+                    if (!silent) toast("Could not load plans: $friendly")
                 }
+            _plansLoading.value = false
         }
     }
 
@@ -1214,22 +1300,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Subscription UTR submission ---
+    // --- Subscription UTR + Receipt Upload ---
     fun submitSubscriptionUtr(
         utr: String,
         amountPaise: Long = planConfig.value.monthlyPricePaise,
         planMonths: Int = 1,
-        onSuccess: () -> Unit = {}
+        planCode: String = "premium",
+        receiptUri: Uri? = null,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
     ) {
-        val driverId = prefs.value.driverId ?: return
+        val driverId = prefs.value.driverId ?: run {
+            onError("Please sign in first")
+            return
+        }
         viewModelScope.launch {
-            syncRepo.submitSubscriptionUtr(driverId, amountPaise, utr, planMonths)
+            syncRepo.submitSubscriptionUtr(
+                driverId = driverId,
+                amountPaise = amountPaise,
+                utr = utr,
+                planMonths = planMonths,
+                planCode = planCode,
+                receiptUri = receiptUri
+            )
                 .onSuccess {
-                    toast("Payment reference submitted — pending owner verification")
+                    toast("Receipt & UTR submitted — pending admin verification")
                     onSuccess()
                 }
                 .onFailure {
-                    toast(it.message ?: "Failed to submit payment reference")
+                    val msg = it.message ?: "Failed to submit payment reference"
+                    toast(msg)
+                    onError(msg)
                 }
         }
     }
@@ -1277,11 +1378,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    // --- GitHub Auto-Update ---
+    // --- App Auto-Update ---
     fun saveGithubUpdateConfig(repoSlug: String, autoCheck: Boolean) {
         val normalized = AppUpdateConfig.normalizeRepoSlug(repoSlug)
         if (normalized.isNotBlank() && !AppUpdateConfig.isValidRepoSlug(normalized)) {
-            toast("Use format: owner/repo")
+            toast("Could not save update settings")
             return
         }
         viewModelScope.launch {

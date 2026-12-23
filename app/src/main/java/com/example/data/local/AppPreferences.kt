@@ -196,7 +196,9 @@ data class UserPrefs(
     val activePlanCode: String = "premium",
     val subscriptionPlansJson: String = "[]",
     val aiMenuEnabled: Boolean = true,
-    val aiChatSessionsJson: String = "[]"
+    val aiChatSessionsJson: String = "[]",
+    val customAppName: String = "",
+    val lastExpiryReminderDate: String = ""
 ) {
     val stopCoords: Map<String, StopCoord>
         get() = runCatching {
@@ -228,12 +230,9 @@ data class UserPrefs(
         studentBillingModes[studentId]?.let { BillingCycleMode.fromCode(it) } ?: billingCycleMode
 
     val subscriptionPlans: List<SubscriptionPlanConfig>
-        get() {
-            val decoded = runCatching {
-                prefsJson.decodeFromString<List<SubscriptionPlanConfig>>(subscriptionPlansJson)
-            }.getOrDefault(emptyList()).filter { it.isActive }.sortedBy { it.sortOrder }
-            return if (decoded.isNotEmpty()) decoded else SubscriptionPlanConfig.defaults()
-        }
+        get() = runCatching {
+            prefsJson.decodeFromString<List<SubscriptionPlanConfig>>(subscriptionPlansJson)
+        }.getOrDefault(emptyList()).filter { it.isActive }.sortedBy { it.sortOrder }
 
     val aiChatSessions: List<AiChatSessionRecord>
         get() = runCatching {
@@ -286,6 +285,8 @@ class AppPreferences(private val context: Context) {
         val SUBSCRIPTION_PLANS_JSON = stringPreferencesKey("subscription_plans_json")
         val AI_MENU_ENABLED = booleanPreferencesKey("ai_menu_enabled")
         val AI_CHAT_SESSIONS_JSON = stringPreferencesKey("ai_chat_sessions_json")
+        val CUSTOM_APP_NAME = stringPreferencesKey("custom_app_name")
+        val LAST_EXPIRY_REMINDER_DATE = stringPreferencesKey("last_expiry_reminder_date")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -338,7 +339,9 @@ class AppPreferences(private val context: Context) {
             activePlanCode = p[Keys.ACTIVE_PLAN_CODE]?.takeIf { it.isNotBlank() } ?: "premium",
             subscriptionPlansJson = p[Keys.SUBSCRIPTION_PLANS_JSON] ?: "[]",
             aiMenuEnabled = p[Keys.AI_MENU_ENABLED] ?: true,
-            aiChatSessionsJson = p[Keys.AI_CHAT_SESSIONS_JSON] ?: "[]"
+            aiChatSessionsJson = p[Keys.AI_CHAT_SESSIONS_JSON] ?: "[]",
+            customAppName = p[Keys.CUSTOM_APP_NAME].orEmpty(),
+            lastExpiryReminderDate = p[Keys.LAST_EXPIRY_REMINDER_DATE].orEmpty()
         )
     }
 
@@ -594,6 +597,19 @@ class AppPreferences(private val context: Context) {
     suspend fun clearLastSyncError() {
         context.dataStore.edit {
             it.remove(Keys.LAST_SYNC_ERROR)
+        }
+    }
+
+    suspend fun setCustomAppName(name: String) {
+        context.dataStore.edit {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) it.remove(Keys.CUSTOM_APP_NAME) else it[Keys.CUSTOM_APP_NAME] = trimmed
+        }
+    }
+
+    suspend fun setLastExpiryReminderDate(isoDate: String) {
+        context.dataStore.edit {
+            it[Keys.LAST_EXPIRY_REMINDER_DATE] = isoDate.trim()
         }
     }
 }

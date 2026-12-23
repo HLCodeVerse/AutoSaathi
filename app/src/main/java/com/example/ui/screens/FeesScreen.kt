@@ -111,7 +111,8 @@ fun FeesScreen(
     onDeletePayment: (PaymentEntity) -> Unit,
     onOpenReminders: () -> Unit,
     onOpenSubscription: () -> Unit,
-    allowQrShare: Boolean = true
+    allowQrShare: Boolean = true,
+    customAppName: String = ""
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -500,7 +501,8 @@ fun FeesScreen(
                                                         mode = pay.mode,
                                                         paidOn = pay.paidOn,
                                                         upiId = driver?.upiId.orEmpty(),
-                                                        note = pay.note
+                                                        note = pay.note,
+                                                        customBrandName = customAppName
                                                     )
                                                     if (uri != null) {
                                                         IntentHelpers.shareFile(context, uri, "image/png", s.shareReceipt)
@@ -747,7 +749,8 @@ fun FeesScreen(
                                         upiId = upiId,
                                         amountPaise = target.totalDuePaise,
                                         accentColorInt = accentInt,
-                                        onAccentColorInt = onAccentInt
+                                        onAccentColorInt = onAccentInt,
+                                        customBrandName = customAppName
                                     )
                                 }
                                 if (file != null) {

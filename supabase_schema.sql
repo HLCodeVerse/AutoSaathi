@@ -329,7 +329,7 @@ create table if not exists autosaathi.subscription_payments (
   id uuid primary key default gen_random_uuid(),
   driver_id uuid not null references auth.users(id) on delete cascade,
   amount_paise bigint not null check (amount_paise > 0),
-  plan_months integer not null default 1 check (plan_months in (1, 3, 12)),
+  plan_months integer not null default 1 check (plan_months >= 1),
   utr text not null unique,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   submitted_at timestamptz not null default now(),
@@ -337,16 +337,14 @@ create table if not exists autosaathi.subscription_payments (
 );
 alter table autosaathi.subscription_payments
   add column if not exists plan_months integer not null default 1;
+alter table autosaathi.subscription_payments
+  add column if not exists receipt_url text;
 do $$
 begin
-  if not exists (
-    select 1 from pg_constraint
-    where conname = 'subscription_payments_plan_months_check'
-      and conrelid = 'autosaathi.subscription_payments'::regclass
-  ) then
-    alter table autosaathi.subscription_payments
-      add constraint subscription_payments_plan_months_check check (plan_months in (1, 3, 12));
-  end if;
+  alter table autosaathi.subscription_payments
+    drop constraint if exists subscription_payments_plan_months_check;
+  alter table autosaathi.subscription_payments
+    add constraint subscription_payments_plan_months_check check (plan_months >= 1);
 exception when others then null;
 end $$;
 create index if not exists idx_autosaathi_sub_payments_driver on autosaathi.subscription_payments(driver_id);
@@ -621,6 +619,7 @@ as $$
 declare
   v_pay autosaathi.subscription_payments%rowtype;
   v_sub autosaathi.subscriptions%rowtype;
+  v_plan_days integer;
   v_base timestamptz;
   v_new_paid_until timestamptz;
 begin
@@ -638,15 +637,24 @@ begin
   end if;
 
   select * into v_sub from autosaathi.subscriptions where driver_id = v_pay.driver_id for update;
+  select duration_days into v_plan_days
+    from autosaathi.subscription_plans
+   where code = lower(trim(coalesce(v_pay.plan_code, '')));
+
   v_base := greatest(
     now(),
     coalesce(v_sub.paid_until, '-infinity'::timestamptz),
     coalesce(v_sub.trial_ends_at, '-infinity'::timestamptz)
   );
-  v_new_paid_until := v_base + make_interval(months => greatest(coalesce(v_pay.plan_months, 1), 1));
+  if v_plan_days is not null and v_plan_days > 0 then
+    v_new_paid_until := v_base + make_interval(days => v_plan_days);
+  else
+    v_new_paid_until := v_base + make_interval(months => greatest(coalesce(v_pay.plan_months, 1), 1));
+  end if;
 
   update autosaathi.subscriptions
      set paid_until = v_new_paid_until,
+         plan_code = coalesce(nullif(lower(trim(v_pay.plan_code)), ''), plan_code),
          updated_at = now()
    where driver_id = v_pay.driver_id;
 
@@ -655,7 +663,7 @@ begin
          reviewed_at = now()
    where id = p_payment_id;
 
-  return 'Approved (' || coalesce(v_pay.plan_months, 1) || ' mo) until ' || v_new_paid_until::text;
+  return 'Approved (' || coalesce(v_pay.plan_code, 'premium') || ') until ' || v_new_paid_until::text;
 end;
 $$;
 
@@ -959,6 +967,30 @@ begin
 end;
 $$;
 
+-- Private storage bucket for driver subscription payment receipts (idempotent)
+insert into storage.buckets (id, name, public)
+values ('payment-receipts', 'payment-receipts', false)
+on conflict (id) do nothing;
+
+drop policy if exists "Drivers upload own payment receipts" on storage.objects;
+create policy "Drivers upload own payment receipts" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'payment-receipts'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists "Drivers read own payment receipts" on storage.objects;
+create policy "Drivers read own payment receipts" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'payment-receipts'
+    and (
+      (storage.foldername(name))[1] = auth.uid()::text
+      or autosaathi.is_admin()
+    )
+  );
+
 -- Re-grant schema privileges across all tables, sequences & functions so drivers never see missing permission errors
 grant usage on schema autosaathi to authenticated, anon, service_role;
 grant select, insert, update, delete on all tables in schema autosaathi to authenticated, service_role;
@@ -1004,14 +1036,15 @@ notify pgrst, 'reload schema';
 -- Extend a specific driver's trial by N days:
 --   SELECT autosaathi.admin_extend_driver_trial('DRIVER-UUID-HERE', 3);
 --
--- View pending UTR submissions (with plan duration):
---   SELECT sp.id, d.name, d.phone, sp.utr, sp.plan_code, sp.plan_months, sp.amount_paise / 100.0 AS amount_rs, sp.submitted_at
+-- View pending UTR submissions (with plan code & uploaded receipt path):
+--   SELECT sp.id, d.name, d.phone, sp.utr, sp.plan_code, sp.plan_months,
+--          sp.amount_paise / 100.0 AS amount_rs, sp.receipt_url, sp.submitted_at
 --   FROM autosaathi.subscription_payments sp
 --   LEFT JOIN autosaathi.drivers d ON d.id = sp.driver_id
 --   WHERE sp.status = 'pending'
 --   ORDER BY sp.submitted_at ASC;
 --
--- Approve a payment (extends max(now, paid_until, trial_ends_at) + plan_months):
+-- Approve a payment (extends max(now, paid_until, trial_ends_at) by matched plan duration_days & updates plan_code):
 --   SELECT autosaathi.admin_approve_payment('PAYMENT-UUID-HERE');
 --
 -- Reject a payment:

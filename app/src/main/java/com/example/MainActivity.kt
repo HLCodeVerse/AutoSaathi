@@ -70,10 +70,15 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudentDetailScreen
 import com.example.ui.screens.StudentsScreen
 import com.example.ui.screens.SubscriptionScreen
+import com.example.ui.screens.SplashIntroScreen
 import com.example.ui.screens.TemplatesScreen
 import com.example.ui.screens.WalkthroughScreen
 import com.example.ui.theme.LocalStrings
 import com.example.ui.theme.SchoolAutoTheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 private enum class MainTab(
     val tag: String,
@@ -124,8 +129,35 @@ class MainActivity : FragmentActivity() {
             ) {
                 val authBusy by vm.authBusy.collectAsStateWithLifecycle()
                 val authError by vm.authError.collectAsStateWithLifecycle()
+                var showSplash by remember { mutableStateOf(true) }
+                var replaySplash by remember { mutableStateOf(false) }
+
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_START -> vm.setAppForeground(true)
+                            Lifecycle.Event.ON_STOP -> vm.setAppForeground(false)
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                        vm.setAppForeground(false)
+                    }
+                }
 
                 when {
+                    showSplash || replaySplash -> {
+                        SplashIntroScreen(
+                            soundEnabled = prefs.soundEffectsEnabled,
+                            onFinish = {
+                                showSplash = false
+                                replaySplash = false
+                            }
+                        )
+                    }
                     prefs.driverId == null -> {
                         AuthScreen(
                             selectedLanguage = prefs.language,
@@ -150,7 +182,10 @@ class MainActivity : FragmentActivity() {
                         )
                     }
                     else -> {
-                        SchoolAutoShell(vm = vm)
+                        SchoolAutoShell(
+                            vm = vm,
+                            onReplaySplash = { replaySplash = true }
+                        )
                     }
                 }
             }
@@ -159,7 +194,10 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
-private fun SchoolAutoShell(vm: MainViewModel) {
+private fun SchoolAutoShell(
+    vm: MainViewModel,
+    onReplaySplash: () -> Unit = {}
+) {
     val s = LocalStrings.current
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val driver by vm.driver.collectAsStateWithLifecycle()
@@ -189,6 +227,8 @@ private fun SchoolAutoShell(vm: MainViewModel) {
     val activeAiSessionId by vm.activeAiSessionId.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
     val aiError by vm.aiError.collectAsStateWithLifecycle()
+    val plansLoading by vm.plansLoading.collectAsStateWithLifecycle()
+    val plansError by vm.plansError.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
@@ -214,14 +254,27 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                 planConfig = planConfig,
                 eval = subEval,
                 payments = subPayments,
-                onSubmitUtr = { utr, amt, months -> vm.submitSubscriptionUtr(utr, amt, months) },
+                onSubmitUtr = { utr, amt, months, planCode, receiptUri, onDone ->
+                    vm.submitSubscriptionUtr(
+                        utr = utr,
+                        amountPaise = amt,
+                        planMonths = months,
+                        planCode = planCode,
+                        receiptUri = receiptUri,
+                        onSuccess = { onDone(true) },
+                        onError = { onDone(false) }
+                    )
+                },
                 onRefreshSync = { vm.syncNow() },
                 onBack = {},
                 isLockedMode = true,
                 onLogout = { vm.logout(clearLocal = false) },
                 availablePlans = prefs.subscriptionPlans,
                 activePlanCode = entitlements.planCode,
-                onRefreshPlans = { vm.refreshSubscriptionPlans(silent = true) }
+                activePlanName = entitlements.planName,
+                plansLoading = plansLoading,
+                plansError = plansError,
+                onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) }
             )
             SnackbarHost(hostState = snackbarHostState)
         }
@@ -315,7 +368,8 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                     onLogOpened = vm::logMessageOpened,
                     onOpenSubscription = { overlay = OverlayRoute.Subscription },
                     onBack = { overlay = OverlayRoute.None },
-                    allowQrShare = entitlements.allowQrShare
+                    allowQrShare = entitlements.allowQrShare,
+                    customAppName = prefs.customAppName
                 )
                 OverlayRoute.Expenses -> ExpensesScreen(
                     expenses = expenses,
@@ -335,7 +389,10 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                     ledger = ledger,
                     payments = allPayments,
                     expenses = expenses,
-                    onBack = { overlay = OverlayRoute.None }
+                    onBack = { overlay = OverlayRoute.None },
+                    driverName = driver?.name.orEmpty(),
+                    vehicleNo = driver?.vehicleNo.orEmpty(),
+                    customAppName = prefs.customAppName
                 )
                 OverlayRoute.Templates -> TemplatesScreen(
                     language = prefs.language,
@@ -353,12 +410,25 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                     planConfig = planConfig,
                     eval = subEval,
                     payments = subPayments,
-                    onSubmitUtr = { utr, amt, months -> vm.submitSubscriptionUtr(utr, amt, months) },
+                    onSubmitUtr = { utr, amt, months, planCode, receiptUri, onDone ->
+                        vm.submitSubscriptionUtr(
+                            utr = utr,
+                            amountPaise = amt,
+                            planMonths = months,
+                            planCode = planCode,
+                            receiptUri = receiptUri,
+                            onSuccess = { onDone(true) },
+                            onError = { onDone(false) }
+                        )
+                    },
                     onRefreshSync = { vm.syncNow() },
                     onBack = { overlay = OverlayRoute.None },
                     availablePlans = prefs.subscriptionPlans,
                     activePlanCode = entitlements.planCode,
-                    onRefreshPlans = { vm.refreshSubscriptionPlans(silent = true) }
+                    activePlanName = entitlements.planName,
+                    plansLoading = plansLoading,
+                    plansError = plansError,
+                    onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) }
                 )
                 OverlayRoute.Settings -> SettingsScreen(
                     prefs = prefs,
@@ -390,7 +460,8 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                     onUseAdminDefaultModel = vm::useAdminDefaultModel,
                     onSetBillingCycleMode = vm::setBillingCycleMode,
                     onSetAiMenuEnabled = vm::setAiMenuEnabled,
-                    onOpenSyncSheet = { showSyncSheet = true }
+                    onOpenSyncSheet = { showSyncSheet = true },
+                    onSaveCustomAppName = vm::setCustomAppName
                 )
                 OverlayRoute.RouteMap -> RouteMapScreen(
                     students = students,
@@ -501,7 +572,10 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                             onOpenSubscription = { overlay = OverlayRoute.Subscription },
                             allowQrShare = entitlements.allowQrShare,
                             onOpenStudentDetail = { id -> overlay = OverlayRoute.StudentDetail(id) },
-                            onOpenSyncSheet = { showSyncSheet = true }
+                            onOpenSyncSheet = { showSyncSheet = true },
+                            customAppName = prefs.customAppName,
+                            onSaveCustomAppName = vm::setCustomAppName,
+                            activePlanName = entitlements.planName
                         )
                         MainTab.ATTENDANCE -> AttendanceScreen(
                             students = students,
@@ -541,7 +615,8 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                             onDeletePayment = vm::deletePayment,
                             onOpenReminders = { overlay = OverlayRoute.Reminders },
                             onOpenSubscription = { overlay = OverlayRoute.Subscription },
-                            allowQrShare = entitlements.allowQrShare
+                            allowQrShare = entitlements.allowQrShare,
+                            customAppName = prefs.customAppName
                         )
                         MainTab.STUDENTS -> {
                             val mergedClasses = remember(prefs.adminClasses, prefs.driverCustomClasses) {
@@ -627,7 +702,12 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                                     overlay = OverlayRoute.Subscription
                                 }
                             },
-                            onOpenSyncSheet = { showSyncSheet = true }
+                            onOpenSyncSheet = { showSyncSheet = true },
+                            customAppName = prefs.customAppName,
+                            onSaveCustomAppName = vm::setCustomAppName,
+                            activePlanName = entitlements.planName,
+                            activePlanCode = entitlements.planCode,
+                            onReplaySplash = onReplaySplash
                         )
                     }
                     }

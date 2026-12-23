@@ -243,7 +243,9 @@ data class RemoteSubscriptionPayment(
     val utr: String,
     val status: String = "pending",
     @SerialName("submitted_at") val submittedAt: String? = null,
-    @SerialName("reviewed_at") val reviewedAt: String? = null
+    @SerialName("reviewed_at") val reviewedAt: String? = null,
+    @SerialName("plan_code") val planCode: String = "premium",
+    @SerialName("receipt_url") val receiptUrl: String? = null
 )
 
 @Serializable
@@ -253,7 +255,9 @@ data class RemoteSubscriptionPaymentInsert(
     @SerialName("amount_paise") val amountPaise: Long,
     @SerialName("plan_months") val planMonths: Int = 1,
     val utr: String,
-    val status: String = "pending"
+    val status: String = "pending",
+    @SerialName("plan_code") val planCode: String = "premium",
+    @SerialName("receipt_url") val receiptUrl: String? = null
 )
 
 @Serializable
@@ -347,5 +351,7 @@ fun RemoteSubscriptionPayment.toEntity() = SubscriptionPaymentEntity(
     utr = utr,
     status = status,
     submittedAtMs = parseIsoToMs(submittedAt) ?: System.currentTimeMillis(),
-    reviewedAtMs = parseIsoToMs(reviewedAt)
+    reviewedAtMs = parseIsoToMs(reviewedAt),
+    planCode = planCode.ifBlank { "premium" },
+    receiptUrl = receiptUrl
 )

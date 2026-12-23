@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SubscriptionEntity::class,
         SubscriptionPaymentEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SchoolAutoDatabase : RoomDatabase() {
@@ -43,11 +43,26 @@ abstract class SchoolAutoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE subscription_payments ADD COLUMN planCode TEXT NOT NULL DEFAULT 'premium'"
+                )
+                db.execSQL(
+                    "ALTER TABLE subscription_payments ADD COLUMN receiptUrl TEXT"
+                )
+                db.execSQL(
+                    "ALTER TABLE subscription_payments ADD COLUMN localReceiptPath TEXT"
+                )
+            }
+        }
+
         /**
          * Explicit forward-only migrations array. Never uses fallbackToDestructiveMigration.
          */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2
+            MIGRATION_1_2,
+            MIGRATION_2_3
         )
 
         @Volatile

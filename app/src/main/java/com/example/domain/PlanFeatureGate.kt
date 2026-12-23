@@ -16,6 +16,13 @@ data class PlanEntitlements(
 ) {
     fun canAddStudent(currentActiveCount: Int): Boolean =
         maxStudents <= 0 || currentActiveCount < maxStudents
+
+    val userTypeLabel: String
+        get() = when {
+            isTrialFullAccess -> "Trial User"
+            planName.isNotBlank() -> "${planName.trim()} User"
+            else -> "Active Member"
+        }
 }
 
 object PlanFeatureGate {
@@ -42,9 +49,23 @@ object PlanFeatureGate {
 
         val normalizedCode = activePlanCode.trim().lowercase()
         val matched = plans.firstOrNull { it.code.equals(normalizedCode, ignoreCase = true) }
-            ?: SubscriptionPlanConfig.defaults().firstOrNull { it.code.equals(normalizedCode, ignoreCase = true) }
-            ?: SubscriptionPlanConfig.defaults().firstOrNull { it.code == "premium" }
-            ?: plans.first()
+            ?: plans.firstOrNull { it.code.equals("premium", ignoreCase = true) }
+            ?: plans.firstOrNull()
+
+        if (matched == null) {
+            return PlanEntitlements(
+                planCode = normalizedCode.ifBlank { "active" },
+                planName = normalizedCode.replace('_', ' ').replaceFirstChar { it.uppercase() }.ifBlank { "Active Plan" },
+                maxStudents = 0,
+                allowAi = true,
+                allowRouteMap = true,
+                allowReports = true,
+                allowQrShare = true,
+                allowCloudSync = true,
+                allowBackup = true,
+                isTrialFullAccess = false
+            )
+        }
 
         return PlanEntitlements(
             planCode = matched.code,

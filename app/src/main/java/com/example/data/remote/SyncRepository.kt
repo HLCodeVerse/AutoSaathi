@@ -19,6 +19,20 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.android.Android
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -147,22 +161,47 @@ class SyncRepository(
         driverId: String,
         amountPaise: Long,
         utr: String,
-        planMonths: Int = 1
+        planMonths: Int = 1,
+        planCode: String = "premium",
+        receiptUri: Uri? = null
     ): Result<Unit> = runCatching {
         if (!ensureActiveSession()) {
             error("Session expired — please sign in again to submit payment.")
         }
         val cleanUtr = utr.trim().uppercase()
         require(cleanUtr.length >= 6) { "Enter a valid UTR reference number" }
-        val safeMonths = if (planMonths in listOf(1, 3, 12)) planMonths else 1
+        val safeMonths = planMonths.coerceAtLeast(1)
+        val cleanPlanCode = planCode.trim().lowercase().ifBlank { "premium" }
         val id = MoneyAndDates.newId()
+
+        // Compress & save receipt image locally + upload to Supabase Storage bucket
+        var uploadedReceiptPath: String? = null
+        var localReceiptPath: String? = null
+        if (receiptUri != null) {
+            val jpegBytes = compressReceiptImage(receiptUri)
+                ?: error("Could not read receipt image. Please pick another screenshot.")
+            val dir = File(context.filesDir, "payment_receipts").apply { mkdirs() }
+            val localFile = File(dir, "$id.jpg")
+            runCatching {
+                FileOutputStream(localFile).use { it.write(jpegBytes) }
+                localReceiptPath = localFile.absolutePath
+            }
+            uploadedReceiptPath = uploadReceiptToStorage(
+                driverId = driverId,
+                paymentId = id,
+                jpegBytes = jpegBytes
+            ).getOrNull()
+        }
+
         val remote = RemoteSubscriptionPaymentInsert(
             id = id,
             driverId = driverId,
             amountPaise = amountPaise,
             planMonths = safeMonths,
             utr = cleanUtr,
-            status = "pending"
+            status = "pending",
+            planCode = cleanPlanCode,
+            receiptUrl = uploadedReceiptPath
         )
         client.from("subscription_payments").insert(remote)
         dao.upsertSubscriptionPayment(
@@ -173,9 +212,78 @@ class SyncRepository(
                 planMonths = safeMonths,
                 utr = cleanUtr,
                 status = "pending",
-                submittedAtMs = MoneyAndDates.nowMs()
+                submittedAtMs = MoneyAndDates.nowMs(),
+                planCode = cleanPlanCode,
+                receiptUrl = uploadedReceiptPath,
+                localReceiptPath = localReceiptPath
             )
         )
+    }
+
+    private fun compressReceiptImage(uri: Uri): ByteArray? = runCatching {
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+        val maxSide = 1280
+        var sample = 1
+        while (bounds.outWidth / sample > maxSide || bounds.outHeight / sample > maxSide) {
+            sample *= 2
+        }
+        val decoded = BitmapFactory.decodeByteArray(
+            rawBytes,
+            0,
+            rawBytes.size,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return@runCatching null
+
+        val ratio = minOf(
+            1f,
+            maxSide.toFloat() / decoded.width.coerceAtLeast(1),
+            maxSide.toFloat() / decoded.height.coerceAtLeast(1)
+        )
+        val scaled = if (ratio < 1f) {
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * ratio).toInt().coerceAtLeast(1),
+                (decoded.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            decoded
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+        if (scaled !== decoded) scaled.recycle()
+        decoded.recycle()
+        out.toByteArray()
+    }.getOrNull()
+
+    private suspend fun uploadReceiptToStorage(
+        driverId: String,
+        paymentId: String,
+        jpegBytes: ByteArray
+    ): Result<String> = runCatching {
+        val accessToken = client.auth.currentSessionOrNull()?.accessToken
+            ?.takeIf { it.isNotBlank() }
+            ?: error("Missing auth session for receipt upload")
+        val objectPath = "$driverId/$paymentId.jpg"
+        val url = "${SupabaseConfig.SUPABASE_URL.trimEnd('/')}/storage/v1/object/payment-receipts/$objectPath"
+        val http = HttpClient(Android)
+        try {
+            val response = http.post(url) {
+                header("apikey", SupabaseConfig.SUPABASE_PUBLISHABLE_KEY)
+                header("Authorization", "Bearer $accessToken")
+                header("x-upsert", "true")
+                contentType(ContentType.Image.JPEG)
+                setBody(jpegBytes)
+            }
+            if (!response.status.isSuccess()) {
+                error("Storage upload failed (${response.status.value})")
+            }
+            "${SupabaseConfig.SUPABASE_URL.trimEnd('/')}/storage/v1/object/authenticated/payment-receipts/$objectPath"
+        } finally {
+            http.close()
+        }
     }
 
     suspend fun refreshSubscriptionAndServerTime(driverId: String) {
@@ -265,9 +373,8 @@ class SyncRepository(
         }.decodeList<RemoteSubscriptionPlan>()
             .sortedBy { it.sortOrder }
             .map { it.toConfig() }
-        if (plans.isNotEmpty()) {
-            prefs.saveSubscriptionPlans(plans)
-        }
+        // Always mirror the authoritative database list (even if empty) — never keep stale defaults
+        prefs.saveSubscriptionPlans(plans)
         plans
     }
 

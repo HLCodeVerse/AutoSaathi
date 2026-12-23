@@ -55,11 +55,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.domain.MoneyAndDates
+import kotlinx.coroutines.delay
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,7 +122,12 @@ fun MoreScreen(
     aiChatsCount: Int = 0,
     onToggleAiMenu: (Boolean) -> Unit = {},
     onOpenAiAssistant: () -> Unit = {},
-    onOpenSyncSheet: () -> Unit = onSyncNow
+    onOpenSyncSheet: () -> Unit = onSyncNow,
+    customAppName: String = "",
+    onSaveCustomAppName: (String) -> Unit = {},
+    activePlanName: String = "",
+    activePlanCode: String = "trial",
+    onReplaySplash: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -122,6 +135,15 @@ fun MoreScreen(
     var showPinDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(subscriptionEval.expiryEpochMs, subscriptionEval.isReadOnly) {
+        if (!subscriptionEval.isReadOnly && subscriptionEval.expiryEpochMs != null) {
+            while (true) {
+                liveNowMs = System.currentTimeMillis()
+                delay(1000L)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -167,16 +189,20 @@ fun MoreScreen(
                                 )
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val cleanCustom = customAppName.trim()
+                                val hasCustom = cleanCustom.isNotEmpty() && !cleanCustom.equals(s.appName, ignoreCase = true)
                                 Text(
-                                    text = driver?.name?.ifBlank { s.appName } ?: s.appName,
+                                    text = if (hasCustom) cleanCustom else (driver?.name?.ifBlank { s.appName } ?: s.appName),
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                     color = c.onAccent,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 val meta = listOfNotNull(
+                                    if (hasCustom) driver?.name?.takeIf { it.isNotBlank() } else null,
                                     driver?.vehicleNo?.takeIf { it.isNotBlank() },
-                                    driver?.phone?.takeIf { it.isNotBlank() }
+                                    driver?.phone?.takeIf { it.isNotBlank() },
+                                    if (hasCustom) s.appName else null
                                 ).joinToString(" • ").ifBlank { driverEmail.orEmpty() }
                                 if (meta.isNotBlank()) {
                                     Text(
@@ -189,6 +215,136 @@ fun MoreScreen(
                                 }
                             }
                             Icon(Icons.Rounded.ChevronRight, contentDescription = s.edit, tint = c.onAccent)
+                        }
+                    }
+                }
+            }
+
+            // Membership Tier & Live Countdown Timer Card
+            item {
+                StaggeredReveal(index = 1) {
+                    val isExpired = subscriptionEval.isReadOnly
+                    val isWarning = !isExpired && (subscriptionEval.expiresSoon || subscriptionEval.daysRemaining <= 7L)
+                    val cardBg = when {
+                        isExpired -> c.redBg
+                        isWarning -> c.amberBg
+                        else -> MaterialTheme.colorScheme.surface
+                    }
+                    val accentColor = when {
+                        isExpired -> c.red
+                        isWarning -> c.amber
+                        subscriptionEval.isTrial -> c.blue
+                        else -> c.green
+                    }
+                    val userTypeText = when {
+                        isExpired -> "Plan Expired"
+                        subscriptionEval.isTrial -> "Trial User"
+                        activePlanName.isNotBlank() -> "${activePlanName.trim()} User"
+                        activePlanCode.isNotBlank() -> "${activePlanCode.replace('_', ' ').replaceFirstChar { it.uppercase() }} User"
+                        else -> "Active Member"
+                    }
+                    val remainingMs = subscriptionEval.expiryEpochMs?.let { (it - liveNowMs).coerceAtLeast(0L) }
+                    val d = (remainingMs ?: 0L) / 86_400_000L
+                    val h = ((remainingMs ?: 0L) % 86_400_000L) / 3_600_000L
+                    val m = ((remainingMs ?: 0L) % 3_600_000L) / 60_000L
+                    val sec = ((remainingMs ?: 0L) % 60_000L) / 1000L
+
+                    AutoSaathiCard(
+                        onClick = onOpenSubscription,
+                        containerColor = cardBg,
+                        cornerRadius = 22.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("more_plan_timer_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(accentColor.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Verified,
+                                            contentDescription = userTypeText,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = userTypeText,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        val expiryText = subscriptionEval.expiryEpochMs?.let {
+                                            "Valid till ${MoneyAndDates.formatTimestamp(it).substringBefore(',')}"
+                                        } ?: if (isExpired) "Tap to renew" else "Active plan"
+                                        Text(
+                                            text = expiryText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = accentColor.copy(alpha = 0.15f)
+                                ) {
+                                    Text(
+                                        text = if (isExpired) "Renew" else "${subscriptionEval.daysRemaining.coerceAtLeast(0)}d left",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = accentColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            if (!isExpired && remainingMs != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    TimerUnitChip(value = String.format(Locale.ENGLISH, "%02d", d), unit = "DAYS", tint = accentColor, modifier = Modifier.weight(1f))
+                                    TimerUnitChip(value = String.format(Locale.ENGLISH, "%02d", h), unit = "HRS", tint = accentColor, modifier = Modifier.weight(1f))
+                                    TimerUnitChip(value = String.format(Locale.ENGLISH, "%02d", m), unit = "MIN", tint = accentColor, modifier = Modifier.weight(1f))
+                                    TimerUnitChip(value = String.format(Locale.ENGLISH, "%02d", sec), unit = "SEC", tint = accentColor, modifier = Modifier.weight(1f))
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = accentColor.copy(alpha = 0.12f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = "Renew your plan via Owner UPI to continue using all features.",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = accentColor
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -300,8 +456,15 @@ fun MoreScreen(
                         SectionDivider()
                         GroupRowItem(
                             title = s.subscription,
-                            subtitle = if (subscriptionEval.isReadOnly) s.statusPending
-                            else s.planDaysLeftFmt.format(subscriptionEval.daysRemaining.coerceAtLeast(0)),
+                            subtitle = if (subscriptionEval.isReadOnly) "Expired • Tap to renew"
+                            else {
+                                val tier = when {
+                                    subscriptionEval.isTrial -> "Trial User"
+                                    activePlanName.isNotBlank() -> "$activePlanName User"
+                                    else -> "Active Member"
+                                }
+                                "$tier • ${s.planDaysLeftFmt.format(subscriptionEval.daysRemaining.coerceAtLeast(0))}"
+                            },
                             icon = Icons.Rounded.WorkspacePremium,
                             tint = c.amber,
                             tintBg = c.amberBg,
@@ -431,6 +594,15 @@ fun MoreScreen(
                             tintBg = c.blueBg,
                             onClick = onReplayWalkthrough
                         )
+                        SectionDivider()
+                        GroupRowItem(
+                            title = "Replay Intro Animation",
+                            subtitle = "Watch the 8-second Auto Sathi splash",
+                            icon = Icons.Rounded.PlayCircle,
+                            tint = c.amber,
+                            tintBg = c.amberBg,
+                            onClick = onReplaySplash
+                        )
                     }
                 }
             }
@@ -505,8 +677,10 @@ fun MoreScreen(
             currentPhone = driver?.phone.orEmpty(),
             currentVehicleNo = driver?.vehicleNo.orEmpty(),
             currentUpiId = driver?.upiId.orEmpty(),
+            currentCustomAppName = customAppName,
             onDismiss = { showEditProfile = false },
-            onSave = onSaveProfile
+            onSave = onSaveProfile,
+            onSaveCustomAppName = onSaveCustomAppName
         )
     }
 
@@ -861,3 +1035,43 @@ private fun GroupRowItem(
         }
     }
 }
+
+@Composable
+private fun TimerUnitChip(
+    value: String,
+    unit: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tint.copy(alpha = 0.11f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.22f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = tint,
+                maxLines = 1
+            )
+            Text(
+                text = unit,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold
+                ),
+                color = tint.copy(alpha = 0.85f),
+                maxLines = 1
+            )
+        }
+    }
+}
+

@@ -72,13 +72,13 @@ object AppUpdateManager {
         val repoSlug = effectiveRepoSlug(rawRepoSlug)
         if (repoSlug.isBlank()) return@withContext UpdateCheckResult.NotConfigured
         if (!AppUpdateConfig.isValidRepoSlug(repoSlug)) {
-            return@withContext UpdateCheckResult.Error("Invalid GitHub repo format. Use owner/repo.")
+            return@withContext UpdateCheckResult.Error("Update service is temporarily unavailable.")
         }
 
         try {
             val root = fetchLatestReleaseObject(repoSlug)
                 ?: return@withContext UpdateCheckResult.Error(
-                    "No APK release published yet on GitHub ($repoSlug). Wait for GitHub Actions to finish building after pushing to main."
+                    "No new update is available right now. Please try again later."
                 )
             val tagName = root["tag_name"]?.jsonPrimitive?.content.orEmpty()
             val bodyNotes = root["body"]?.jsonPrimitive?.content.orEmpty()
@@ -104,7 +104,7 @@ object AppUpdateManager {
             }
 
             if (apkUrl == null) {
-                return@withContext UpdateCheckResult.Error("No APK found in latest GitHub release.")
+                return@withContext UpdateCheckResult.Error("No update package found yet. Please try again later.")
             }
 
             var remoteVersionCode = parseVersionCodeFallback(tagName, currentVersionCode)
@@ -136,7 +136,7 @@ object AppUpdateManager {
                         versionName = remoteVersionName,
                         apkUrl = apkUrl,
                         apkName = apkName,
-                        releaseNotes = notes.ifBlank { "New update available on GitHub." },
+                        releaseNotes = notes.ifBlank { "A new version of AutoSaathi is ready to install." },
                         sha256 = sha256,
                         publishedAt = publishedAt
                     )
@@ -147,9 +147,9 @@ object AppUpdateManager {
         } catch (e: Exception) {
             val msg = when {
                 e.message?.contains("404") == true ->
-                    "No APK release published yet on GitHub ($repoSlug). Wait for GitHub Actions to finish building after pushing to main."
-                e.message?.contains("403") == true -> "GitHub rate limit reached. Try again in a few minutes."
-                else -> e.message ?: "Could not check GitHub updates."
+                    "No new update is available right now. Please try again later."
+                e.message?.contains("403") == true -> "Update server is busy. Please try again in a few minutes."
+                else -> "Could not check for updates right now. Please check your internet connection."
             }
             UpdateCheckResult.Error(msg)
         }
@@ -297,7 +297,7 @@ object AppUpdateManager {
         return try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code from GitHub")
+                throw IllegalStateException("Update server returned HTTP $code")
             }
             conn.inputStream.bufferedReader().use { it.readText() }
         } finally {
@@ -325,7 +325,7 @@ object AppUpdateManager {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (location.isNullOrBlank() || redirects >= MAX_REDIRECTS) {
-                    throw IllegalStateException("Too many redirects while contacting GitHub.")
+                    throw IllegalStateException("Too many redirects while checking for updates.")
                 }
                 currentUrl = URL(URL(currentUrl), location).toString()
                 redirects++
