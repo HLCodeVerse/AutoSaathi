@@ -163,32 +163,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        // Observe subscription payment status changes in real time to celebrate approvals immediately
-        viewModelScope.launch {
-            subscriptionPayments.collect { list ->
-                if (!hasSeededPaymentStatuses) {
-                    list.forEach { knownPaymentStatuses[it.id] = it.status.lowercase() }
-                    if (list.isNotEmpty()) hasSeededPaymentStatuses = true
-                } else {
-                    for (pay in list) {
-                        val next = pay.status.lowercase()
-                        val prev = knownPaymentStatuses[pay.id]
-                        if (prev == "pending" && next == "approved") {
-                            val planLabel = prefs.value.subscriptionPlans
-                                .firstOrNull { it.code.equals(pay.planCode, ignoreCase = true) }
-                                ?.name
-                                ?: pay.planCode.replace('_', ' ').replaceFirstChar { it.uppercase() }
-                            SoundEffectsManager.playPayment(prefs.value.soundEffectsEnabled)
-                            toast("Plan Approved! You are now a $planLabel User")
-                        } else if (prev == "pending" && next == "rejected") {
-                            SoundEffectsManager.playError(prefs.value.soundEffectsEnabled)
-                            toast("Payment receipt rejected — please verify UTR and resubmit.")
-                        }
-                        knownPaymentStatuses[pay.id] = next
-                    }
-                }
-            }
-        }
     }
 
     /**
@@ -323,6 +297,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val subscriptionPayments: StateFlow<List<SubscriptionPaymentEntity>> = driverIdFlow.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repo.observeSubscriptionPayments(id)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        // Declared after subscriptionPayments so the StateFlow is initialized before collecting.
+        viewModelScope.launch {
+            subscriptionPayments.collect { list ->
+                runCatching {
+                    if (!hasSeededPaymentStatuses) {
+                        list.forEach { knownPaymentStatuses[it.id] = it.status.lowercase() }
+                        if (list.isNotEmpty()) hasSeededPaymentStatuses = true
+                    } else {
+                        for (pay in list) {
+                            val next = pay.status.lowercase()
+                            val prev = knownPaymentStatuses[pay.id]
+                            if (prev == "pending" && next == "approved") {
+                                val planLabel = prefs.value.subscriptionPlans
+                                    .firstOrNull { it.code.equals(pay.planCode, ignoreCase = true) }
+                                    ?.name
+                                    ?: pay.planCode.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                                SoundEffectsManager.playPayment(prefs.value.soundEffectsEnabled)
+                                toast("Plan Approved! You are now a $planLabel User")
+                            } else if (prev == "pending" && next == "rejected") {
+                                SoundEffectsManager.playError(prefs.value.soundEffectsEnabled)
+                                toast("Payment receipt rejected — please verify UTR and resubmit.")
+                            }
+                            knownPaymentStatuses[pay.id] = next
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val syncStatus: StateFlow<SyncStatusState> = combine(
         _isSyncing,
@@ -1324,7 +1329,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 receiptUri = receiptUri
             )
                 .onSuccess {
-                    toast("Receipt & UTR submitted — pending admin verification")
+                    toast("Receipt & UTR submitted — pending verification")
                     onSuccess()
                 }
                 .onFailure {

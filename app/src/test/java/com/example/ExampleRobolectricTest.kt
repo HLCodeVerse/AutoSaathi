@@ -18,4 +18,12 @@ class ExampleRobolectricTest {
     val appName = context.getString(R.string.app_name)
     assertTrue("Expected non-blank app_name", appName.isNotBlank())
   }
+
+  @Test
+  fun `MainViewModel initializes without crashing`() {
+    val app = ApplicationProvider.getApplicationContext<SchoolAutoApp>()
+    val vm = com.example.ui.MainViewModel(app)
+    vm.setAppForeground(false)
+    assertTrue("Expected non-null subscriptionPayments StateFlow", vm.subscriptionPayments.value.isEmpty())
+  }
 }

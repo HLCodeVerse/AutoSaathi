@@ -17,3 +17,12 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+.build-outputs/
+.aistudio/
+app/build/
+dist/
+.ci-tmp/
+.ci-signing/
+*.apk
+*.aab
+

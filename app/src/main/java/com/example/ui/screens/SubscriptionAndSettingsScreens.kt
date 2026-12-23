@@ -503,7 +503,7 @@ fun SubscriptionScreen(
                                             color = c.amber
                                         )
                                         Text(
-                                            "Once admin verifies your receipt & UTR, AutoSaathi unlocks automatically.",
+                                            "Once verified, AutoSaathi unlocks automatically.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = c.amber.copy(alpha = 0.9f)
                                         )
