@@ -15,6 +15,8 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE_SECRET: ${{ secrets.KEYSTORE_BASE64 != '' || secrets.DEBUG_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -56,7 +58,14 @@ jobs:
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
-      - name: Build APK
+      - name: Restore or cache CI signing keystore
+        if: env.HAS_KEYSTORE_SECRET != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .ci-signing
+          key: autosaathi-ci-release-keystore-v1
+
+      - name: Build, Sign & Verify APK
         id: build
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -67,47 +76,112 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
+          APKSIGNER="${BT_DIR:+$BT_DIR/apksigner}"
+          ZIPALIGN="${BT_DIR:+$BT_DIR/zipalign}"
+
+          SIGN_KS=""
+          SIGN_ALIAS=""
+          SIGN_PASS_FILE=""
+          KEY_PASS_FILE=""
+
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "Signing release APK with repository upload keystore..."
-            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ github.workspace }}/release-upload.jks"
-            KEYSTORE_PATH="${{ github.workspace }}/release-upload.jks" \
+            echo "Building release APK with repository upload keystore secret..."
+            SIGN_KS="${{ github.workspace }}/release-upload.jks"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$SIGN_KS"
+            SIGN_ALIAS="upload"
+            mkdir -p .ci-tmp
+            SIGN_PASS_FILE=".ci-tmp/store.pass"
+            KEY_PASS_FILE=".ci-tmp/key.pass"
+            printf '%s' "$STORE_PASSWORD" > "$SIGN_PASS_FILE"
+            printf '%s' "$KEY_PASSWORD" > "$KEY_PASS_FILE"
+            KEYSTORE_PATH="$SIGN_KS" \
               ./gradlew :app:assembleRelease \
               --no-daemon --stacktrace \
               -PappVersionCode=${{ steps.ver.outputs.code }} \
               -PappVersionName=${{ steps.ver.outputs.name }} \
               -PgithubRepo="${APP_REPO}"
             APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          else
-            echo "No release keystore secrets set — building debug-signed APK..."
-            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              echo "Decoding DEBUG_KEYSTORE_BASE64 secret to debug.keystore..."
-              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ github.workspace }}/debug.keystore"
-            elif [ ! -f "${{ github.workspace }}/debug.keystore" ]; then
-              echo "debug.keystore missing (gitignored) — generating CI debug keystore..."
-              keytool -genkeypair -noprompt \
-                -keystore "${{ github.workspace }}/debug.keystore" \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
+          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Building debug-signed APK with DEBUG_KEYSTORE_BASE64 secret..."
+            SIGN_KS="${{ github.workspace }}/debug.keystore"
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$SIGN_KS"
+            SIGN_ALIAS="androiddebugkey"
+            mkdir -p .ci-tmp
+            SIGN_PASS_FILE=".ci-tmp/store.pass"
+            KEY_PASS_FILE=".ci-tmp/key.pass"
+            printf '%s' "android" > "$SIGN_PASS_FILE"
+            printf '%s' "android" > "$KEY_PASS_FILE"
             ./gradlew :app:assembleDebug \
               --no-daemon --stacktrace \
               -PappVersionCode=${{ steps.ver.outputs.code }} \
               -PappVersionName=${{ steps.ver.outputs.name }} \
               -PgithubRepo="${APP_REPO}"
             APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          else
+            echo "No keystore secrets set — building non-debuggable Release APK with cached CI keystore..."
+            mkdir -p .ci-signing
+            SIGN_KS="${{ github.workspace }}/.ci-signing/release-upload.jks"
+            SIGN_PASS_FILE="${{ github.workspace }}/.ci-signing/store.pass"
+            KEY_PASS_FILE="$SIGN_PASS_FILE"
+            SIGN_ALIAS="upload"
+            if [ ! -f "$SIGN_KS" ] || [ ! -f "$SIGN_PASS_FILE" ]; then
+              echo "Generating persistent CI release keystore..."
+              printf '%s' "$(openssl rand -hex 24)" > "$SIGN_PASS_FILE"
+              chmod 600 "$SIGN_PASS_FILE"
+              keytool -genkeypair -noprompt \
+                -keystore "$SIGN_KS" \
+                -storepass:file "$SIGN_PASS_FILE" \
+                -alias "$SIGN_ALIAS" \
+                -keypass:file "$SIGN_PASS_FILE" \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=AutoSaathi,O=HLCodeVerse,C=IN"
+            fi
+            KEYSTORE_PATH="$SIGN_KS" \
+              STORE_PASSWORD="$(cat "$SIGN_PASS_FILE")" \
+              KEY_PASSWORD="$(cat "$KEY_PASS_FILE")" \
+              ./gradlew :app:assembleRelease \
+              --no-daemon --stacktrace \
+              -PappVersionCode=${{ steps.ver.outputs.code }} \
+              -PappVersionName=${{ steps.ver.outputs.name }} \
+              -PgithubRepo="${APP_REPO}"
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
           fi
+
           if [ ! -f "$APK_SRC" ]; then
             echo "Error: Expected APK not found at $APK_SRC" >&2
             exit 1
           fi
+
           mkdir -p dist
           APK_NAME="autosaathi-v${{ steps.ver.outputs.name }}.apk"
           cp "$APK_SRC" "dist/${APK_NAME}"
+
+          if [ -x "$ZIPALIGN" ]; then
+            echo "Checking APK page alignment..."
+            "$ZIPALIGN" -c -P 16 4 "dist/${APK_NAME}" || "$ZIPALIGN" -c 4 "dist/${APK_NAME}"
+          fi
+
+          if [ -x "$APKSIGNER" ] && [ -n "$SIGN_KS" ]; then
+            echo "Applying V1 + V2 + V3 APK signatures..."
+            "$APKSIGNER" sign \
+              --ks "$SIGN_KS" \
+              --ks-key-alias "$SIGN_ALIAS" \
+              --ks-pass "file:$SIGN_PASS_FILE" \
+              --key-pass "file:$KEY_PASS_FILE" \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              "dist/${APK_NAME}"
+            echo "Verifying APK signature..."
+            "$APKSIGNER" verify --verbose --print-certs "dist/${APK_NAME}"
+          fi
+
+          rm -rf .ci-tmp
           SHA256=$(sha256sum "dist/${APK_NAME}" | awk '{print $1}')
           COMMIT_MSG=$(git log -1 --pretty=%s 2>/dev/null | head -c 240 || echo "New AutoSaathi update")
           jq -n \

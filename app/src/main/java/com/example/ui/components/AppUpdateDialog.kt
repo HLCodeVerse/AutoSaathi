@@ -195,6 +195,11 @@ fun AppUpdatePromptDialog(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Text(
+                            text = "If Android shows \"App not installed\", the installed copy uses a different signing key—uninstall it once, then install the latest APK from GitHub Releases.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 },
                 confirmButton = {
