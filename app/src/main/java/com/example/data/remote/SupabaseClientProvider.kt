@@ -87,6 +87,9 @@ object SupabaseClientProvider {
                 // Loaded safely via restoreSavedSessionIfPresent() so signed-out cold starts
                 // and foreground resumes never throw NoSuchElementException inside AuthImpl.
                 autoLoadFromStorage = false
+                // Disable ProcessLifecycleOwner callbacks because supabase-kt's onStart hook
+                // calls loadFromStorage() unconditionally even when autoLoadFromStorage = false.
+                enableLifecycleCallbacks = false
                 autoSaveToStorage = true
                 alwaysAutoRefresh = true
                 if (sm != null) {

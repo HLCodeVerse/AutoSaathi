@@ -28,6 +28,25 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Set up Android SDK 37
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            if [ ! -d "$SDK_ROOT/platforms/android-37" ] && [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
+              echo "Installing Android SDK Platform 37..."
+              "$SDKMANAGER" --install "platforms;android-37" || \
+                "$SDKMANAGER" --install "platforms;android-37.0" || \
+                echo "Warning: Could not pre-install android-37 via sdkmanager; letting Gradle resolve."
+            fi
+          fi
+
       - name: Compute version
         id: ver
         run: |
@@ -43,31 +62,54 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
           APP_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           chmod +x ./gradlew
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "Signing release APK with repository upload keystore..."
-            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/release-upload.jks"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ github.workspace }}/release-upload.jks"
             KEYSTORE_PATH="${{ github.workspace }}/release-upload.jks" \
               ./gradlew :app:assembleRelease \
+              --no-daemon --stacktrace \
               -PappVersionCode=${{ steps.ver.outputs.code }} \
               -PappVersionName=${{ steps.ver.outputs.name }} \
               -PgithubRepo="${APP_REPO}"
             APK_SRC="app/build/outputs/apk/release/app-release.apk"
           else
             echo "No release keystore secrets set — building debug-signed APK..."
+            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+              echo "Decoding DEBUG_KEYSTORE_BASE64 secret to debug.keystore..."
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ github.workspace }}/debug.keystore"
+            elif [ ! -f "${{ github.workspace }}/debug.keystore" ]; then
+              echo "debug.keystore missing (gitignored) — generating CI debug keystore..."
+              keytool -genkeypair -noprompt \
+                -keystore "${{ github.workspace }}/debug.keystore" \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
             ./gradlew :app:assembleDebug \
+              --no-daemon --stacktrace \
               -PappVersionCode=${{ steps.ver.outputs.code }} \
               -PappVersionName=${{ steps.ver.outputs.name }} \
               -PgithubRepo="${APP_REPO}"
             APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
           fi
+          if [ ! -f "$APK_SRC" ]; then
+            echo "Error: Expected APK not found at $APK_SRC" >&2
+            exit 1
+          fi
           mkdir -p dist
           APK_NAME="autosaathi-v${{ steps.ver.outputs.name }}.apk"
           cp "$APK_SRC" "dist/${APK_NAME}"
           SHA256=$(sha256sum "dist/${APK_NAME}" | awk '{print $1}')
-          COMMIT_MSG=$(git log -1 --pretty=%s | head -c 240)
+          COMMIT_MSG=$(git log -1 --pretty=%s 2>/dev/null | head -c 240 || echo "New AutoSaathi update")
           jq -n \
             --argjson versionCode "${{ steps.ver.outputs.code }}" \
             --arg versionName "${{ steps.ver.outputs.name }}" \

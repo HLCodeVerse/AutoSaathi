@@ -75,10 +75,11 @@ object AppUpdateManager {
             return@withContext UpdateCheckResult.Error("Invalid GitHub repo format. Use owner/repo.")
         }
 
-        val apiUrl = "https://api.github.com/repos/$repoSlug/releases/latest"
         try {
-            val responseText = fetchText(apiUrl)
-            val root = json.parseToJsonElement(responseText).jsonObject
+            val root = fetchLatestReleaseObject(repoSlug)
+                ?: return@withContext UpdateCheckResult.Error(
+                    "No APK release published yet on GitHub ($repoSlug). Wait for GitHub Actions to finish building after pushing to main."
+                )
             val tagName = root["tag_name"]?.jsonPrimitive?.content.orEmpty()
             val bodyNotes = root["body"]?.jsonPrimitive?.content.orEmpty()
             val publishedAt = root["published_at"]?.jsonPrimitive?.content
@@ -145,11 +146,28 @@ object AppUpdateManager {
             }
         } catch (e: Exception) {
             val msg = when {
-                e.message?.contains("404") == true -> "No release published yet on GitHub ($repoSlug)."
+                e.message?.contains("404") == true ->
+                    "No APK release published yet on GitHub ($repoSlug). Wait for GitHub Actions to finish building after pushing to main."
                 e.message?.contains("403") == true -> "GitHub rate limit reached. Try again in a few minutes."
                 else -> e.message ?: "Could not check GitHub updates."
             }
             UpdateCheckResult.Error(msg)
+        }
+    }
+
+    private fun fetchLatestReleaseObject(repoSlug: String): kotlinx.serialization.json.JsonObject? {
+        val latestUrl = "https://api.github.com/repos/$repoSlug/releases/latest"
+        return try {
+            json.parseToJsonElement(fetchText(latestUrl)).jsonObject
+        } catch (e: Exception) {
+            if (e.message?.contains("404") != true) throw e
+            val listUrl = "https://api.github.com/repos/$repoSlug/releases?per_page=5"
+            val list = json.parseToJsonElement(fetchText(listUrl)).jsonArray
+            list.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                .firstOrNull { obj ->
+                    val isDraft = obj["draft"]?.jsonPrimitive?.content.equals("true", ignoreCase = true)
+                    !isDraft
+                }
         }
     }
 
