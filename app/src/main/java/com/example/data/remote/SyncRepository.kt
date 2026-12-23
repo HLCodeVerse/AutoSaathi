@@ -123,6 +123,17 @@ class SyncRepository(
         userId
     }
 
+    suspend fun updatePassword(newPassword: String): Result<Unit> = runCatching {
+        val clean = newPassword
+        require(clean.length >= 6) { "Password must be at least 6 characters" }
+        if (!ensureActiveSession()) {
+            error("Session expired — please sign in again to change your password.")
+        }
+        client.auth.updateUser {
+            password = clean
+        }
+    }
+
     suspend fun signOut(clearLocal: Boolean = false) {
         val driverId = prefs.current().driverId
         runCatching { client.auth.signOut() }
@@ -239,14 +250,25 @@ class SyncRepository(
             if (locs.isNotEmpty()) prefs.saveAdminLocations(locs)
         }
 
+        refreshSubscriptionPlansNow()
+    }
+
+    suspend fun refreshSubscriptionPlansNow(): Result<List<com.example.data.local.SubscriptionPlanConfig>> = runCatching {
         runCatching {
-            val plans = client.from("subscription_plans").select {
-                filter { eq("is_active", true) }
-            }.decodeList<RemoteSubscriptionPlan>()
-                .sortedBy { it.sortOrder }
-                .map { it.toConfig() }
-            if (plans.isNotEmpty()) prefs.saveSubscriptionPlans(plans)
+            val cfgRows = client.from("plan_config").select {
+                filter { eq("id", 1) }
+            }.decodeList<RemotePlanConfig>()
+            cfgRows.firstOrNull()?.let { dao.upsertPlanConfig(it.toEntity()) }
         }
+        val plans = client.from("subscription_plans").select {
+            filter { eq("is_active", true) }
+        }.decodeList<RemoteSubscriptionPlan>()
+            .sortedBy { it.sortOrder }
+            .map { it.toConfig() }
+        if (plans.isNotEmpty()) {
+            prefs.saveSubscriptionPlans(plans)
+        }
+        plans
     }
 
     /**
@@ -270,7 +292,7 @@ class SyncRepository(
             prefs.setSyncStatus(
                 cursor = null,
                 syncedAtMs = null,
-                error = "Session expired — please sign in again to sync."
+                error = if (silent) null else "Cloud session expired — sign in again to sync."
             )
             return@runCatching
         }

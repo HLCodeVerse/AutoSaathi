@@ -87,6 +87,9 @@ interface SchoolAutoDao {
     @Query("SELECT * FROM attendance WHERE driverId = :driverId AND studentId = :studentId AND date LIKE :monthPrefix AND deletedAt IS NULL ORDER BY date ASC")
     fun observeStudentAttendanceForMonth(driverId: String, studentId: String, monthPrefix: String): Flow<List<AttendanceEntity>>
 
+    @Query("SELECT * FROM attendance WHERE driverId = :driverId AND studentId = :studentId AND deletedAt IS NULL ORDER BY date DESC, trip ASC")
+    fun observeAllStudentAttendance(driverId: String, studentId: String): Flow<List<AttendanceEntity>>
+
     @Query("SELECT * FROM attendance WHERE driverId = :driverId AND date LIKE :monthPrefix AND deletedAt IS NULL")
     suspend fun getAttendanceForMonth(driverId: String, monthPrefix: String): List<AttendanceEntity>
 

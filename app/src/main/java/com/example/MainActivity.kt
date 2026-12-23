@@ -1,6 +1,8 @@
 package com.example
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -47,11 +49,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.remote.AiScreenContext
 import com.example.ui.MainViewModel
-import com.example.ui.components.AiAssistantSheet
-import com.example.ui.components.AiFloatingChip
 import com.example.ui.components.AppUpdatePromptDialog
 import com.example.ui.components.AutoSaathiBottomBar
 import com.example.ui.components.BottomNavItemData
+import com.example.ui.components.SyncStatusSheet
+import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AttendanceScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ConflictsScreen
@@ -97,12 +99,16 @@ private sealed interface OverlayRoute {
     data object Subscription : OverlayRoute
     data object Settings : OverlayRoute
     data object RouteMap : OverlayRoute
+    data object AiAssistant : OverlayRoute
 }
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         setContent {
             val vm: MainViewModel = viewModel()
             val prefs by vm.prefs.collectAsStateWithLifecycle()
@@ -180,33 +186,15 @@ private fun SchoolAutoShell(vm: MainViewModel) {
     val entitlements by vm.planEntitlements.collectAsStateWithLifecycle()
     val updateState by vm.updateState.collectAsStateWithLifecycle()
     val aiMessages by vm.aiMessages.collectAsStateWithLifecycle()
+    val activeAiSessionId by vm.activeAiSessionId.collectAsStateWithLifecycle()
     val aiBusy by vm.aiBusy.collectAsStateWithLifecycle()
     val aiError by vm.aiError.collectAsStateWithLifecycle()
-    val aiQuickInsight by vm.aiQuickInsight.collectAsStateWithLifecycle()
-    val aiInsightBusy by vm.aiInsightBusy.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
     var openAddStudentSignal by remember { mutableStateOf(false) }
     var showWalkthroughReplay by remember { mutableStateOf(false) }
-    var showAiSheet by remember { mutableStateOf(false) }
-
-    val activeAiContext = when (overlay) {
-        OverlayRoute.Expenses -> AiScreenContext.EXPENSES
-        OverlayRoute.Reports -> AiScreenContext.REPORTS
-        OverlayRoute.RouteMap -> AiScreenContext.ROUTE_MAP
-        is OverlayRoute.StudentDetail -> AiScreenContext.STUDENTS
-        OverlayRoute.Reminders -> AiScreenContext.FEES
-        OverlayRoute.Schools -> AiScreenContext.STUDENTS
-        OverlayRoute.Settings, OverlayRoute.Subscription, OverlayRoute.Templates, OverlayRoute.Conflicts -> AiScreenContext.MORE
-        OverlayRoute.None -> when (currentTab) {
-            MainTab.HOME -> AiScreenContext.HOME
-            MainTab.ATTENDANCE -> AiScreenContext.ATTENDANCE
-            MainTab.FEES -> AiScreenContext.FEES
-            MainTab.STUDENTS -> AiScreenContext.STUDENTS
-            MainTab.MORE -> AiScreenContext.MORE
-        }
-    }
+    var showSyncSheet by remember { mutableStateOf(false) }
 
     if (showWalkthroughReplay) {
         BackHandler { showWalkthroughReplay = false }
@@ -232,7 +220,8 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                 isLockedMode = true,
                 onLogout = { vm.logout(clearLocal = false) },
                 availablePlans = prefs.subscriptionPlans,
-                activePlanCode = entitlements.planCode
+                activePlanCode = entitlements.planCode,
+                onRefreshPlans = { vm.refreshSubscriptionPlans(silent = true) }
             )
             SnackbarHost(hostState = snackbarHostState)
         }
@@ -301,7 +290,12 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                     schools = schools,
                     allPayments = allPayments,
                     subscriptionEval = subEval,
-                    onBack = { overlay = OverlayRoute.None }
+                    onBack = { overlay = OverlayRoute.None },
+                    onOpenFees = {
+                        overlay = OverlayRoute.None
+                        currentTab = MainTab.FEES
+                    },
+                    allowQrShare = entitlements.allowQrShare
                 )
                 OverlayRoute.Schools -> SchoolsScreen(
                     schools = schools,
@@ -363,7 +357,8 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                     onRefreshSync = { vm.syncNow() },
                     onBack = { overlay = OverlayRoute.None },
                     availablePlans = prefs.subscriptionPlans,
-                    activePlanCode = entitlements.planCode
+                    activePlanCode = entitlements.planCode,
+                    onRefreshPlans = { vm.refreshSubscriptionPlans(silent = true) }
                 )
                 OverlayRoute.Settings -> SettingsScreen(
                     prefs = prefs,
@@ -393,7 +388,9 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                     onTestGeminiKey = vm::testGeminiKey,
                     onAddCustomModel = vm::addDriverCustomModel,
                     onUseAdminDefaultModel = vm::useAdminDefaultModel,
-                    onSetBillingCycleMode = vm::setBillingCycleMode
+                    onSetBillingCycleMode = vm::setBillingCycleMode,
+                    onSetAiMenuEnabled = vm::setAiMenuEnabled,
+                    onOpenSyncSheet = { showSyncSheet = true }
                 )
                 OverlayRoute.RouteMap -> RouteMapScreen(
                     students = students,
@@ -405,6 +402,46 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                     onToast = vm::toast,
                     onBack = { overlay = OverlayRoute.None }
                 )
+                OverlayRoute.AiAssistant -> {
+                    val currentMonth = com.example.domain.MoneyAndDates.currentMonthIso()
+                    val collectedMonth = currentMonthLedger.sumOf { it.paidThisMonthPaise }
+                    val pendingMonth = currentMonthLedger.sumOf { it.totalDuePaise.coerceAtLeast(0L) }
+                    val expensesMonth = expenses.filter { it.date.startsWith(currentMonth) }.sumOf { it.amountPaise }
+                    val aiSnapshot = com.example.data.remote.AiDriverSnapshot(
+                        driverName = driver?.name.orEmpty(),
+                        vehicleNo = driver?.vehicleNo.orEmpty(),
+                        planName = entitlements.planName,
+                        activeStudents = students.count { it.active },
+                        schoolsCount = schools.size,
+                        monthCollectedPaise = collectedMonth,
+                        monthPendingPaise = pendingMonth,
+                        monthProfitPaise = collectedMonth - expensesMonth,
+                        recentTransactionsCount = allPayments.size + expenses.size
+                    )
+                    AiAssistantScreen(
+                        apiKey = prefs.geminiApiKey,
+                        model = prefs.geminiModel,
+                        messages = aiMessages,
+                        sessions = prefs.aiChatSessions,
+                        activeSessionId = activeAiSessionId,
+                        busy = aiBusy,
+                        errorText = aiError,
+                        snapshot = aiSnapshot,
+                        adminModels = prefs.adminAiModels,
+                        customModels = prefs.driverCustomModels,
+                        useManualOverride = prefs.geminiUseManualModel,
+                        onSaveConfig = vm::saveGeminiConfig,
+                        onTestKey = vm::testGeminiKey,
+                        onSendPrompt = { prompt, ctx -> vm.askGemini(prompt, ctx) },
+                        onNewChat = vm::startNewAiChat,
+                        onSelectSession = vm::selectAiSession,
+                        onDeleteSession = vm::deleteAiSession,
+                        onClearAllHistory = vm::clearAllAiHistory,
+                        onAddCustomModel = vm::addDriverCustomModel,
+                        onUseAdminDefaultModel = vm::useAdminDefaultModel,
+                        onBack = { overlay = OverlayRoute.None }
+                    )
+                }
                 OverlayRoute.None -> {
                     AnimatedContent(
                         targetState = currentTab,
@@ -426,8 +463,9 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                             driver = driver,
                             schools = schools,
                             students = students,
+                            guardians = guardians,
+                            expenses = expenses,
                             todayAttendance = todayAttendance,
-                            recentAttendance = recentAttendance,
                             currentMonthLedger = currentMonthLedger,
                             stopCoords = prefs.stopCoords,
                             syncStatus = syncStatus,
@@ -461,18 +499,9 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                             },
                             onOpenStudents = { currentTab = MainTab.STUDENTS },
                             onOpenSubscription = { overlay = OverlayRoute.Subscription },
-                            hasGeminiKey = prefs.geminiApiKey.isNotBlank(),
-                            aiQuickInsight = aiQuickInsight,
-                            aiInsightBusy = aiInsightBusy,
-                            onRefreshAiInsight = { vm.refreshQuickAiInsight(AiScreenContext.HOME) },
-                            onOpenAiSheet = {
-                                if (entitlements.allowAi) showAiSheet = true
-                                else {
-                                    vm.toast("Upgrade to Premium to unlock AI Assistant")
-                                    overlay = OverlayRoute.Subscription
-                                }
-                            },
-                            allowQrShare = entitlements.allowQrShare
+                            allowQrShare = entitlements.allowQrShare,
+                            onOpenStudentDetail = { id -> overlay = OverlayRoute.StudentDetail(id) },
+                            onOpenSyncSheet = { showSyncSheet = true }
                         )
                         MainTab.ATTENDANCE -> AttendanceScreen(
                             students = students,
@@ -553,6 +582,8 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                         }
                         MainTab.MORE -> MoreScreen(
                             driver = driver,
+                            driverEmail = prefs.driverEmail,
+                            hasPin = prefs.pinHash != null,
                             syncStatus = syncStatus,
                             subscriptionEval = subEval,
                             updateState = updateState,
@@ -580,49 +611,38 @@ private fun SchoolAutoShell(vm: MainViewModel) {
                                     overlay = OverlayRoute.Subscription
                                 }
                             },
-                            onReplayWalkthrough = { showWalkthroughReplay = true }
+                            onReplayWalkthrough = { showWalkthroughReplay = true },
+                            onVerifyPin = vm::verifyCurrentPin,
+                            onSetPin = vm::setPin,
+                            onChangePassword = vm::changePassword,
+                            onLogout = { vm.logout(clearLocal = false) },
+                            aiMenuEnabled = prefs.aiMenuEnabled,
+                            aiChatsCount = prefs.aiChatSessions.size,
+                            onToggleAiMenu = vm::setAiMenuEnabled,
+                            onOpenAiAssistant = {
+                                if (entitlements.allowAi) {
+                                    overlay = OverlayRoute.AiAssistant
+                                } else {
+                                    vm.toast("Upgrade to Premium to unlock AI Assistant")
+                                    overlay = OverlayRoute.Subscription
+                                }
+                            },
+                            onOpenSyncSheet = { showSyncSheet = true }
                         )
                     }
                     }
                 }
             }
             }
-            // Global Gemini AI Floating Button accessible from EVERY screen
-            AiFloatingChip(
-                screenLabel = activeAiContext.label,
-                hasApiKey = prefs.geminiApiKey.isNotBlank(),
-                onClick = {
-                    if (entitlements.allowAi) showAiSheet = true
-                    else {
-                        vm.toast("Upgrade to Premium to unlock AI Assistant")
-                        overlay = OverlayRoute.Subscription
-                    }
-                },
-                modifier = Modifier
-                    .align(androidx.compose.ui.Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = if (overlay is OverlayRoute.RouteMap) 210.dp else 16.dp)
-            )
         }
     }
 
-    if (showAiSheet) {
-        AiAssistantSheet(
-            screenContext = activeAiContext,
-            apiKey = prefs.geminiApiKey,
-            model = prefs.geminiModel,
-            messages = aiMessages,
-            busy = aiBusy,
-            errorText = aiError,
-            onSaveConfig = vm::saveGeminiConfig,
-            onTestKey = vm::testGeminiKey,
-            onSendPrompt = { prompt -> vm.askGemini(prompt, activeAiContext) },
-            onClearChat = vm::clearAiChat,
-            onDismiss = { showAiSheet = false },
-            adminModels = prefs.adminAiModels,
-            customModels = prefs.driverCustomModels,
-            useManualOverride = prefs.geminiUseManualModel,
-            onAddCustomModel = vm::addDriverCustomModel,
-            onUseAdminDefaultModel = vm::useAdminDefaultModel
+    if (showSyncSheet) {
+        SyncStatusSheet(
+            syncState = syncStatus,
+            onSyncNow = { vm.syncNow() },
+            onClearError = vm::clearLastSyncError,
+            onDismiss = { showSyncSheet = false }
         )
     }
 

@@ -136,6 +136,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Perform one quiet background session check, sync & optional update check on launch if online
         viewModelScope.launch {
+            if (_isOnline.value) {
+                runCatching { syncRepo.refreshAdminConfig() }
+            }
             val restored = syncRepo.ensureActiveSession()
             if (_isOnline.value && (restored || prefs.value.driverId != null)) {
                 lastAutoSyncAttemptMs = SystemClock.elapsedRealtime()
@@ -144,8 +147,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_isOnline.value && prefs.value.autoCheckUpdates) {
                 val nowWall = System.currentTimeMillis()
                 val lastCheck = prefs.value.lastUpdateCheckMs ?: 0L
-                val repo = AppUpdateManager.effectiveRepoSlug(prefs.value.githubRepo)
-                if (repo.isNotBlank() && nowWall - lastCheck > AppUpdateConfig.AUTO_CHECK_INTERVAL_MS) {
+                val repoSlug = AppUpdateManager.effectiveRepoSlug(prefs.value.githubRepo)
+                if (repoSlug.isNotBlank() && nowWall - lastCheck > AppUpdateConfig.AUTO_CHECK_INTERVAL_MS) {
                     checkForUpdates(manual = false)
                 }
             }
@@ -410,11 +413,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.value.driverId?.let { repo.observeStudentAttendanceForMonth(it, studentId, monthIso) }
             ?: flowOf(emptyList())
 
+    fun observeAllStudentAttendance(studentId: String) =
+        prefs.value.driverId?.let { repo.observeAllStudentAttendance(it, studentId) }
+            ?: flowOf(emptyList())
+
     fun observeStudentInvoices(studentId: String) =
         prefs.value.driverId?.let { repo.observeInvoicesForStudent(it, studentId) }
             ?: flowOf(emptyList())
 
     fun observeStudentGuardians(studentId: String) = repo.observeGuardiansForStudent(studentId)
+
+    fun markStudentAttendanceForTrip(
+        student: StudentEntity,
+        dateIso: String,
+        trip: TripType,
+        status: AttendanceStatus
+    ) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        viewModelScope.launch {
+            repo.markAttendance(driverId, student.id, dateIso, trip, status)
+            SyncWorker.enqueueImmediate(app)
+            SoundEffectsManager.playTap(prefs.value.soundEffectsEnabled)
+            toast("${student.name}: ${trip.name.lowercase().replaceFirstChar { it.uppercase() }} marked ${status.name.lowercase().replaceFirstChar { it.uppercase() }}")
+        }
+    }
 
     // --- Auth & PIN ---
     fun clearAuthError() {
@@ -487,12 +510,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _pinUnlocked.value = true
     }
 
+    fun verifyCurrentPin(pin: String): Boolean {
+        val hash = prefs.value.pinHash ?: return true
+        return SecurityUtils.verifyPin(pin, hash)
+    }
+
     fun setPin(pin: String?) {
         viewModelScope.launch {
             prefsStore.setPinHash(pin?.takeIf { it.length == 4 }?.let { SecurityUtils.hashPin(it) })
             if (pin == null) prefsStore.setBiometricEnabled(false)
             _pinUnlocked.value = true
             toast(if (pin == null) "PIN lock disabled" else "PIN lock enabled")
+        }
+    }
+
+    fun changePassword(newPassword: String, onResult: (Boolean, String) -> Unit) {
+        if (newPassword.length < 6) {
+            onResult(false, "Password must be at least 6 characters")
+            return
+        }
+        if (!syncRepo.isNetworkAvailable()) {
+            onResult(false, "Internet connection required to change password")
+            return
+        }
+        viewModelScope.launch {
+            syncRepo.updatePassword(newPassword)
+                .onSuccess {
+                    toast("Password updated successfully")
+                    onResult(true, "Password updated successfully")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Could not update password"
+                    toast(msg)
+                    onResult(false, msg)
+                }
         }
     }
 
@@ -562,7 +613,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Gemini AI (User-provided free API key) ---
+    // --- Gemini AI (User-provided free API key + Persistent Chat History) ---
+    private val _activeAiSessionId = MutableStateFlow<String?>(null)
+    val activeAiSessionId: StateFlow<String?> = _activeAiSessionId.asStateFlow()
+
     private val _aiMessages = MutableStateFlow<List<com.example.data.remote.AiChatMessage>>(emptyList())
     val aiMessages: StateFlow<List<com.example.data.remote.AiChatMessage>> = _aiMessages.asStateFlow()
 
@@ -577,6 +631,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _aiInsightBusy = MutableStateFlow(false)
     val aiInsightBusy: StateFlow<Boolean> = _aiInsightBusy.asStateFlow()
+
+    fun setAiMenuEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsStore.setAiMenuEnabled(enabled)
+            SoundEffectsManager.playTap(prefs.value.soundEffectsEnabled)
+            toast(if (enabled) "AI Assistant menu activated" else "AI Assistant menu turned off")
+        }
+    }
+
+    fun startNewAiChat() {
+        _activeAiSessionId.value = null
+        _aiMessages.value = emptyList()
+        _aiError.value = null
+    }
+
+    fun selectAiSession(sessionId: String) {
+        val found = prefs.value.aiChatSessions.firstOrNull { it.id == sessionId } ?: return
+        _activeAiSessionId.value = found.id
+        _aiMessages.value = found.messages.map {
+            com.example.data.remote.AiChatMessage(
+                id = it.id,
+                isUser = it.isUser,
+                text = it.text,
+                timestampMs = it.timestampMs
+            )
+        }
+        _aiError.value = null
+    }
+
+    fun deleteAiSession(sessionId: String) {
+        viewModelScope.launch {
+            val remaining = prefs.value.aiChatSessions.filterNot { it.id == sessionId }
+            prefsStore.saveAiChatSessions(remaining)
+            if (_activeAiSessionId.value == sessionId) {
+                _activeAiSessionId.value = null
+                _aiMessages.value = emptyList()
+                _aiError.value = null
+            }
+            toast("Chat deleted")
+        }
+    }
+
+    fun clearAllAiHistory() {
+        viewModelScope.launch {
+            prefsStore.saveAiChatSessions(emptyList())
+            _activeAiSessionId.value = null
+            _aiMessages.value = emptyList()
+            _aiError.value = null
+            toast("Chat history cleared")
+        }
+    }
+
+    private suspend fun persistAiSession(
+        sessionId: String,
+        messages: List<com.example.data.remote.AiChatMessage>,
+        screen: com.example.data.remote.AiScreenContext
+    ) {
+        val current = prefs.value.aiChatSessions.toMutableList()
+        val existingIdx = current.indexOfFirst { it.id == sessionId }
+        val firstUserText = messages.firstOrNull { it.isUser }?.text.orEmpty()
+            .replace("\n", " ")
+            .trim()
+        val autoTitle = if (firstUserText.length > 44) firstUserText.take(44).trim() + "…" else firstUserText.ifBlank { "New Chat" }
+        val record = com.example.data.local.AiChatSessionRecord(
+            id = sessionId,
+            title = if (existingIdx >= 0 && current[existingIdx].title.isNotBlank() && current[existingIdx].title != "New Chat") {
+                current[existingIdx].title
+            } else autoTitle,
+            screenContext = screen.name,
+            updatedAtMs = MoneyAndDates.nowMs(),
+            messages = messages.map {
+                com.example.data.local.AiChatMessageRecord(
+                    id = it.id,
+                    isUser = it.isUser,
+                    text = it.text,
+                    timestampMs = it.timestampMs
+                )
+            }
+        )
+        if (existingIdx >= 0) current[existingIdx] = record else current.add(0, record)
+        prefsStore.saveAiChatSessions(current)
+    }
 
     fun saveGeminiConfig(apiKey: String, model: String, isManualOverride: Boolean = true) {
         viewModelScope.launch {
@@ -630,8 +766,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearAiChat() {
-        _aiMessages.value = emptyList()
-        _aiError.value = null
+        startNewAiChat()
+    }
+
+    private fun buildRichAiContext(screen: com.example.data.remote.AiScreenContext): String {
+        val pinnedCount = students.value.count { prefs.value.stopCoords.containsKey("student:${it.id}") } +
+            schools.value.count { prefs.value.stopCoords.containsKey("school:${it.id}") }
+        return com.example.data.remote.GeminiAssistantService.buildDriverContext(
+            driver = driver.value,
+            language = prefs.value.language,
+            screen = screen,
+            students = students.value,
+            schools = schools.value,
+            todayAttendance = todayAllAttendance.value,
+            currentMonthLedger = currentMonthLedger.value,
+            expenses = expenses.value,
+            pinnedStopsCount = pinnedCount,
+            subEval = subscriptionEval.value,
+            driverEmail = prefs.value.driverEmail.orEmpty(),
+            activePlanName = planEntitlements.value.planName,
+            billingCycleMode = prefs.value.billingCycleMode,
+            payments = allPayments.value,
+            invoices = allInvoices.value,
+            recentAttendance = recent7DaysAttendance.value,
+            guardians = guardians.value
+        )
     }
 
     fun askGemini(prompt: String, screen: com.example.data.remote.AiScreenContext) {
@@ -642,25 +801,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _aiError.value = "Add your free Gemini API key to start."
             return
         }
+        val sessionId = _activeAiSessionId.value ?: MoneyAndDates.newId().also {
+            _activeAiSessionId.value = it
+        }
         val historySnapshot = _aiMessages.value
-        _aiMessages.value = historySnapshot + com.example.data.remote.AiChatMessage(isUser = true, text = clean)
+        val withUser = historySnapshot + com.example.data.remote.AiChatMessage(isUser = true, text = clean)
+        _aiMessages.value = withUser
         _aiError.value = null
         viewModelScope.launch {
             _aiBusy.value = true
-            val pinnedCount = students.value.count { prefs.value.stopCoords.containsKey("student:${it.id}") } +
-                schools.value.count { prefs.value.stopCoords.containsKey("school:${it.id}") }
-            val sysCtx = com.example.data.remote.GeminiAssistantService.buildDriverContext(
-                driver = driver.value,
-                language = prefs.value.language,
-                screen = screen,
-                students = students.value,
-                schools = schools.value,
-                todayAttendance = todayAllAttendance.value,
-                currentMonthLedger = currentMonthLedger.value,
-                expenses = expenses.value,
-                pinnedStopsCount = pinnedCount,
-                subEval = subscriptionEval.value
-            )
+            persistAiSession(sessionId, withUser, screen)
+            val sysCtx = buildRichAiContext(screen)
             com.example.data.remote.GeminiAssistantService.generateReply(
                 apiKey = key,
                 model = prefs.value.geminiModel,
@@ -668,7 +819,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 userPrompt = clean,
                 history = historySnapshot
             ).onSuccess { reply ->
-                _aiMessages.value = _aiMessages.value + com.example.data.remote.AiChatMessage(isUser = false, text = reply)
+                val updated = _aiMessages.value + com.example.data.remote.AiChatMessage(isUser = false, text = reply)
+                _aiMessages.value = updated
+                persistAiSession(sessionId, updated, screen)
             }.onFailure { err ->
                 _aiError.value = err.message ?: "Gemini request failed"
             }
@@ -681,20 +834,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (key.isEmpty() || _aiInsightBusy.value) return
         viewModelScope.launch {
             _aiInsightBusy.value = true
-            val pinnedCount = students.value.count { prefs.value.stopCoords.containsKey("student:${it.id}") } +
-                schools.value.count { prefs.value.stopCoords.containsKey("school:${it.id}") }
-            val sysCtx = com.example.data.remote.GeminiAssistantService.buildDriverContext(
-                driver = driver.value,
-                language = prefs.value.language,
-                screen = screen,
-                students = students.value,
-                schools = schools.value,
-                todayAttendance = todayAllAttendance.value,
-                currentMonthLedger = currentMonthLedger.value,
-                expenses = expenses.value,
-                pinnedStopsCount = pinnedCount,
-                subEval = subscriptionEval.value
-            )
+            val sysCtx = buildRichAiContext(screen)
             val prompt = "Give ONE short 2-sentence actionable insight or reminder for the driver right now based on this screen (${screen.label})."
             com.example.data.remote.GeminiAssistantService.generateReply(
                 apiKey = key,
@@ -746,6 +886,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTrip(trip: TripType) { _selectedTrip.value = trip }
     fun selectMonth(monthIso: String) { _selectedMonth.value = monthIso }
 
+    fun refreshSubscriptionPlans(silent: Boolean = true) {
+        if (!syncRepo.isNetworkAvailable()) {
+            if (!silent) toast("Offline — showing saved plans")
+            return
+        }
+        viewModelScope.launch {
+            syncRepo.refreshSubscriptionPlansNow()
+                .onSuccess { plans ->
+                    if (!silent) {
+                        toast(if (plans.isNotEmpty()) "Loaded ${plans.size} plan(s) from cloud" else "No active plans in database")
+                    }
+                }
+                .onFailure { err ->
+                    if (!silent) toast("Could not load plans: ${err.message ?: "check connection"}")
+                }
+        }
+    }
+
     // --- Sync & Conflicts ---
     fun syncNow(silent: Boolean = false) {
         val driverId = prefs.value.driverId ?: return
@@ -759,8 +917,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isSyncing.value = true
             syncRepo.syncAll(driverId, silent = silent)
                 .onSuccess { if (!silent) toast("Synced successfully") }
-                .onFailure { if (!silent) toast(it.message ?: "Sync failed — will retry automatically") }
+                .onFailure { if (!silent) toast("Could not sync right now — data is safe on this phone") }
             _isSyncing.value = false
+        }
+    }
+
+    fun clearLastSyncError() {
+        viewModelScope.launch {
+            prefsStore.clearLastSyncError()
         }
     }
 

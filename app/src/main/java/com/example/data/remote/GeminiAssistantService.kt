@@ -4,9 +4,13 @@ import com.example.data.local.AiModelConfigItem
 import com.example.data.local.AttendanceEntity
 import com.example.data.local.DriverEntity
 import com.example.data.local.ExpenseEntity
+import com.example.data.local.FeeInvoiceEntity
+import com.example.data.local.GuardianEntity
+import com.example.data.local.PaymentEntity
 import com.example.data.local.SchoolEntity
 import com.example.data.local.StudentEntity
 import com.example.domain.AppLanguage
+import com.example.domain.BillingCycleMode
 import com.example.domain.InvoiceLedgerRow
 import com.example.domain.MoneyAndDates
 import com.example.domain.SubscriptionEvaluation
@@ -46,6 +50,18 @@ data class AiChatMessage(
     val timestampMs: Long = MoneyAndDates.nowMs()
 )
 
+data class AiDriverSnapshot(
+    val driverName: String,
+    val vehicleNo: String,
+    val planName: String,
+    val activeStudents: Int,
+    val schoolsCount: Int,
+    val monthCollectedPaise: Long,
+    val monthPendingPaise: Long,
+    val monthProfitPaise: Long,
+    val recentTransactionsCount: Int
+)
+
 object GeminiAssistantService {
 
     const val DEFAULT_MODEL = "gemini-3.8-flash"
@@ -63,7 +79,6 @@ object GeminiAssistantService {
         customModels: List<String>
     ): List<Pair<String, String>> {
         val result = linkedMapOf<String, String>()
-        // Admin-configured models come first, default highlighted
         adminModels
             .filter { it.modelId.isNotBlank() && !it.modelId.contains("gemini-2.0-flash", ignoreCase = true) }
             .sortedByDescending { it.isDefault }
@@ -72,11 +87,9 @@ object GeminiAssistantService {
                 val label = if (item.isDefault) "${item.displayName} (Admin Default)" else item.displayName
                 result[id] = label
             }
-        // Built-in recommended models
         FREE_MODELS.forEach { (id, label) ->
             result.putIfAbsent(id, label)
         }
-        // Driver custom models
         customModels
             .filter { it.isNotBlank() }
             .forEach { raw ->
@@ -96,36 +109,102 @@ object GeminiAssistantService {
         currentMonthLedger: List<InvoiceLedgerRow>,
         expenses: List<ExpenseEntity>,
         pinnedStopsCount: Int,
-        subEval: SubscriptionEvaluation
+        subEval: SubscriptionEvaluation,
+        driverEmail: String = "",
+        activePlanName: String = "",
+        billingCycleMode: BillingCycleMode = BillingCycleMode.CALENDAR_MONTH,
+        payments: List<PaymentEntity> = emptyList(),
+        invoices: List<FeeInvoiceEntity> = emptyList(),
+        recentAttendance: List<AttendanceEntity> = emptyList(),
+        guardians: List<GuardianEntity> = emptyList()
     ): String {
         val activeStudents = students.filter { it.active }
+        val inactiveCount = students.size - activeStudents.size
+        val studentMap = students.associateBy { it.id }
+        val invoiceMap = invoices.associateBy { it.id }
+        val primaryGuardianByStudent = guardians
+            .groupBy { it.studentId }
+            .mapValues { (_, list) -> list.firstOrNull { it.isPrimary } ?: list.firstOrNull() }
+
         val today = LocalDate.now()
         val todayDay = today.dayOfMonth
         val currentMonth = MoneyAndDates.currentMonthIso()
 
         val morningRecs = todayAttendance.filter { it.trip.equals("morning", ignoreCase = true) }
         val returnRecs = todayAttendance.filter { it.trip.equals("return", ignoreCase = true) }
-        val absentMorningNames = morningRecs
+        val morningPresent = morningRecs.count { it.status.equals("present", ignoreCase = true) }
+        val morningAbsentNames = morningRecs
             .filter { it.status.equals("absent", ignoreCase = true) }
-            .mapNotNull { rec -> activeStudents.firstOrNull { it.id == rec.studentId }?.name }
-        val absentReturnNames = returnRecs
+            .mapNotNull { rec -> studentMap[rec.studentId]?.name }
+        val returnPresent = returnRecs.count { it.status.equals("present", ignoreCase = true) }
+        val returnAbsentNames = returnRecs
             .filter { it.status.equals("absent", ignoreCase = true) }
-            .mapNotNull { rec -> activeStudents.firstOrNull { it.id == rec.studentId }?.name }
+            .mapNotNull { rec -> studentMap[rec.studentId]?.name }
 
+        val last7Total = recentAttendance.size
+        val last7Present = recentAttendance.count { it.status.equals("present", ignoreCase = true) }
+        val last7Pct = if (last7Total > 0) (last7Present * 100) / last7Total else 0
+
+        val billedPaise = currentMonthLedger.sumOf { it.netAmountPaise }
+        val carryForwardTotal = currentMonthLedger.sumOf { it.carryForwardPaise }
         val collectedPaise = currentMonthLedger.sumOf { it.paidThisMonthPaise }
         val pendingPaise = currentMonthLedger.sumOf { it.totalDuePaise.coerceAtLeast(0L) }
-        val monthExpensesPaise = expenses
-            .filter { it.date.startsWith(currentMonth) }
-            .sumOf { it.amountPaise }
+        val monthPayments = payments.filter { it.paidOn.startsWith(currentMonth) }
+        val cashCollected = monthPayments.filter { it.mode.equals("cash", ignoreCase = true) }.sumOf { it.amountPaise }
+        val upiCollected = monthPayments.filter { !it.mode.equals("cash", ignoreCase = true) }.sumOf { it.amountPaise }
+
+        val monthExpensesList = expenses.filter { it.date.startsWith(currentMonth) }
+        val monthExpensesPaise = monthExpensesList.sumOf { it.amountPaise }
+        val expensesByCategory = monthExpensesList
+            .groupBy { it.category.lowercase() }
+            .mapValues { (_, list) -> list.sumOf { it.amountPaise } }
+            .entries
+            .sortedByDescending { it.value }
+            .joinToString(", ") { "${it.key.replaceFirstChar(Char::uppercase)}: ${MoneyAndDates.formatPaise(it.value)}" }
+
         val netProfitPaise = collectedPaise - monthExpensesPaise
 
-        val dueTodayOrLate = currentMonthLedger
-            .filter { it.totalDuePaise > 0L && todayDay >= it.dueDay }
-            .sortedByDescending { todayDay - it.dueDay }
-            .take(8)
-            .joinToString("; ") { row ->
+        val schoolsSummary = schools.joinToString("; ") { sc ->
+            val count = activeStudents.count { it.schoolId == sc.id }
+            "${sc.name} ($count students)"
+        }
+
+        val dueOrUnpaid = currentMonthLedger
+            .filter { it.totalDuePaise > 0L }
+            .sortedWith(
+                compareByDescending<InvoiceLedgerRow> { todayDay >= it.dueDay }
+                    .thenByDescending { it.totalDuePaise }
+            )
+            .take(15)
+            .joinToString("\n") { row ->
                 val late = todayDay - row.dueDay
-                "${row.studentName}: ${MoneyAndDates.formatPaise(row.totalDuePaise)} (${if (late == 0) "due today" else "$late days overdue"})"
+                val statusTag = when {
+                    late > 0 -> "${late}d overdue"
+                    late == 0 -> "due today"
+                    else -> "due day ${row.dueDay}"
+                }
+                val g = primaryGuardianByStudent[row.studentId]
+                val parentInfo = if (g != null && g.phone.isNotBlank()) " | Parent: ${g.name} (${g.phone})" else ""
+                val cycle = if (row.billingCycleLabel.isNotBlank()) " | ${row.billingCycleLabel}" else ""
+                "- ${row.studentName} (${row.schoolName.ifBlank { row.studentClass }}): ${MoneyAndDates.formatPaise(row.totalDuePaise)} [$statusTag]$cycle$parentInfo"
+            }
+
+        val recentPaymentsText = payments
+            .sortedWith(compareByDescending<PaymentEntity> { it.paidOn }.thenByDescending { it.createdAt })
+            .take(10)
+            .joinToString("\n") { p ->
+                val inv = invoiceMap[p.invoiceId]
+                val stName = inv?.let { studentMap[it.studentId]?.name } ?: "Student"
+                val notePart = if (p.note.isNotBlank()) " (${p.note})" else ""
+                "- ${p.paidOn} | $stName | ${MoneyAndDates.formatPaise(p.amountPaise)} via ${p.mode.uppercase()} | Receipt: ${p.receiptNo}$notePart"
+            }
+
+        val recentExpensesText = expenses
+            .sortedWith(compareByDescending<ExpenseEntity> { it.date }.thenByDescending { it.createdAt })
+            .take(10)
+            .joinToString("\n") { e ->
+                val notePart = if (e.note.isNotBlank()) " — ${e.note}" else ""
+                "- ${e.date} | ${e.category.replaceFirstChar(Char::uppercase)} | ${MoneyAndDates.formatPaise(e.amountPaise)}$notePart"
             }
 
         val missingStops = activeStudents.count { it.pickupPoint.isBlank() }
@@ -136,17 +215,50 @@ object GeminiAssistantService {
         }
 
         return buildString {
-            appendLine("You are AutoSaathi AI, a friendly, practical assistant for an Indian school auto-rickshaw driver.")
-            appendLine("ALWAYS reply concisely in $langName using simple everyday words and short bullet points.")
-            appendLine("Current screen: ${screen.label}")
-            appendLine("Today: $today | Driver: ${driver?.name.orEmpty().ifBlank { "Driver" }} | Vehicle: ${driver?.vehicleNo.orEmpty().ifBlank { "-" }}")
-            appendLine("Plan status: ${subEval.status.name} (${subEval.daysRemaining} days left)")
-            appendLine("Active students: ${activeStudents.size} | Schools: ${schools.size} | Pinned map stops: $pinnedStopsCount | Students missing pickup point: $missingStops")
-            appendLine("Morning trip marked: ${morningRecs.size}/${activeStudents.size}" + if (absentMorningNames.isNotEmpty()) " (Absent: ${absentMorningNames.joinToString(", ")})" else "")
-            appendLine("Return trip marked: ${returnRecs.size}/${activeStudents.size}" + if (absentReturnNames.isNotEmpty()) " (Absent: ${absentReturnNames.joinToString(", ")})" else "")
-            appendLine("Month $currentMonth finances -> Collected: ${MoneyAndDates.formatPaise(collectedPaise)}, Pending: ${MoneyAndDates.formatPaise(pendingPaise)}, Expenses: ${MoneyAndDates.formatPaise(monthExpensesPaise)}, Net profit: ${MoneyAndDates.formatPaise(netProfitPaise)}")
-            appendLine("Due/Overdue students: ${dueTodayOrLate.ifBlank { "None" }}")
-            appendLine("Never invent students, phones, or rupee amounts not listed above. Keep responses actionable (max 5 short lines unless drafting a WhatsApp message).")
+            appendLine("You are AutoSaathi AI, a sharp, warm, practical business & route assistant for an Indian school auto-rickshaw driver.")
+            appendLine("LANGUAGE RULE: Reply in $langName using clear, everyday words.")
+            appendLine("FORMATTING RULE (STRICT): Format every reply cleanly using structured Markdown so the app can render it as beautiful cards:")
+            appendLine("- Start with a short `## Heading` summarizing the answer.")
+            appendLine("- Use `### Subheading` only when splitting into 2–3 clear sections (e.g., Summary, Transactions, Next Steps).")
+            appendLine("- Use `- **Label:** Value` for key figures, driver details, and transactions.")
+            appendLine("- Use numbered lists (`1. ...`) for recommended actions.")
+            appendLine("- Use `> ...` for ONE short highlight tip or reminder callout at the end.")
+            appendLine("- Use `---` between major sections when helpful.")
+            appendLine("- NEVER write raw wall-of-text paragraphs. Keep lines concise and easy to scan while driving/resting.")
+            appendLine("ACCURACY RULE: ONLY use facts, names, receipts, phone numbers, and ₹ amounts listed below. Never invent missing data.")
+            appendLine()
+            appendLine("[APP & DRIVER PROFILE]")
+            appendLine("Screen: ${screen.label} | Today: $today")
+            appendLine("Driver Name: ${driver?.name.orEmpty().ifBlank { "Not set" }}")
+            appendLine("Email: ${driverEmail.ifBlank { "Not set" }} | Phone: ${driver?.phone.orEmpty().ifBlank { "Not set" }}")
+            appendLine("Vehicle No: ${driver?.vehicleNo.orEmpty().ifBlank { "Not set" }} | UPI ID: ${driver?.upiId.orEmpty().ifBlank { "Not set" }}")
+            appendLine("Subscription Plan: ${activePlanName.ifBlank { subEval.status.name }} | Status: ${subEval.status.name} (${subEval.daysRemaining.coerceAtLeast(0)} days left)")
+            appendLine("Default Billing Cycle: ${if (billingCycleMode == BillingCycleMode.REGISTRATION_DATE) "From student join date" else "Monthly (1st to end)"}")
+            appendLine()
+            appendLine("[FLEET, SCHOOLS & STUDENTS]")
+            appendLine("Active students: ${activeStudents.size} | Inactive: $inactiveCount | Schools: ${schools.size} | Pinned map stops: $pinnedStopsCount | Missing pickup points: $missingStops")
+            if (schoolsSummary.isNotBlank()) appendLine("Schools: $schoolsSummary")
+            appendLine()
+            appendLine("[ATTENDANCE]")
+            appendLine("Morning trip: ${morningRecs.size}/${activeStudents.size} marked ($morningPresent present)" + if (morningAbsentNames.isNotEmpty()) " | Absent: ${morningAbsentNames.joinToString(", ")}" else "")
+            appendLine("Return trip: ${returnRecs.size}/${activeStudents.size} marked ($returnPresent present)" + if (returnAbsentNames.isNotEmpty()) " | Absent: ${returnAbsentNames.joinToString(", ")}" else "")
+            if (last7Total > 0) appendLine("Last 7 days attendance rate: $last7Pct% ($last7Present/$last7Total present entries)")
+            appendLine()
+            appendLine("[FINANCES — $currentMonth]")
+            appendLine("Billed this month: ${MoneyAndDates.formatPaise(billedPaise)} | Prior carry-forward: ${MoneyAndDates.formatPaise(carryForwardTotal)}")
+            appendLine("Collected: ${MoneyAndDates.formatPaise(collectedPaise)} (Cash: ${MoneyAndDates.formatPaise(cashCollected)}, UPI: ${MoneyAndDates.formatPaise(upiCollected)})")
+            appendLine("Pending dues: ${MoneyAndDates.formatPaise(pendingPaise)}")
+            appendLine("Expenses: ${MoneyAndDates.formatPaise(monthExpensesPaise)}" + if (expensesByCategory.isNotBlank()) " [$expensesByCategory]" else "")
+            appendLine("Net profit: ${MoneyAndDates.formatPaise(netProfitPaise)}")
+            appendLine()
+            appendLine("[UNPAID & OVERDUE STUDENTS]")
+            appendLine(dueOrUnpaid.ifBlank { "All current invoices are paid." })
+            appendLine()
+            appendLine("[RECENT FEE TRANSACTIONS (PAYMENTS)]")
+            appendLine(recentPaymentsText.ifBlank { "No payment transactions recorded yet." })
+            appendLine()
+            appendLine("[RECENT EXPENSE TRANSACTIONS]")
+            appendLine(recentExpensesText.ifBlank { "No expense transactions recorded yet." })
         }
     }
 
@@ -211,8 +323,8 @@ object GeminiAssistantService {
             put("model", model)
             put("input", combinedInput)
             put("generation_config", buildJsonObject {
-                put("temperature", 0.5)
-                put("max_output_tokens", 512)
+                put("temperature", 0.45)
+                put("max_output_tokens", 1024)
             })
         }.toString()
 
@@ -280,8 +392,8 @@ object GeminiAssistantService {
                 })
             })
             put("generationConfig", buildJsonObject {
-                put("temperature", 0.5)
-                put("maxOutputTokens", 512)
+                put("temperature", 0.45)
+                put("maxOutputTokens", 1024)
             })
         }.toString()
 

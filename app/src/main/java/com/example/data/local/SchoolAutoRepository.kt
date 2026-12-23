@@ -49,6 +49,8 @@ class SchoolAutoRepository(
         dao.observeAttendanceBetweenDates(driverId, startDate, endDate)
     fun observeStudentAttendanceForMonth(driverId: String, studentId: String, monthIso: String): Flow<List<AttendanceEntity>> =
         dao.observeStudentAttendanceForMonth(driverId, studentId, "$monthIso%")
+    fun observeAllStudentAttendance(driverId: String, studentId: String): Flow<List<AttendanceEntity>> =
+        dao.observeAllStudentAttendance(driverId, studentId)
     fun observeHolidays(driverId: String): Flow<List<HolidayEntity>> = dao.observeHolidays(driverId)
     fun observeAllInvoices(driverId: String): Flow<List<FeeInvoiceEntity>> = dao.observeAllInvoices(driverId)
     fun observeInvoicesForMonth(driverId: String, month: String): Flow<List<FeeInvoiceEntity>> =

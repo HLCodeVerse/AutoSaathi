@@ -43,6 +43,23 @@ data class PickupLocationOption(
 )
 
 @Serializable
+data class AiChatMessageRecord(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val timestampMs: Long
+)
+
+@Serializable
+data class AiChatSessionRecord(
+    val id: String,
+    val title: String,
+    val screenContext: String = "HOME",
+    val updatedAtMs: Long,
+    val messages: List<AiChatMessageRecord> = emptyList()
+)
+
+@Serializable
 data class SubscriptionPlanConfig(
     val code: String,
     val name: String,
@@ -177,7 +194,9 @@ data class UserPrefs(
     val billingCycleMode: BillingCycleMode = BillingCycleMode.CALENDAR_MONTH,
     val studentBillingModesJson: String = "{}",
     val activePlanCode: String = "premium",
-    val subscriptionPlansJson: String = "[]"
+    val subscriptionPlansJson: String = "[]",
+    val aiMenuEnabled: Boolean = true,
+    val aiChatSessionsJson: String = "[]"
 ) {
     val stopCoords: Map<String, StopCoord>
         get() = runCatching {
@@ -215,6 +234,11 @@ data class UserPrefs(
             }.getOrDefault(emptyList()).filter { it.isActive }.sortedBy { it.sortOrder }
             return if (decoded.isNotEmpty()) decoded else SubscriptionPlanConfig.defaults()
         }
+
+    val aiChatSessions: List<AiChatSessionRecord>
+        get() = runCatching {
+            prefsJson.decodeFromString<List<AiChatSessionRecord>>(aiChatSessionsJson)
+        }.getOrDefault(emptyList()).sortedByDescending { it.updatedAtMs }
 }
 
 class AppPreferences(private val context: Context) {
@@ -260,6 +284,8 @@ class AppPreferences(private val context: Context) {
         val STUDENT_BILLING_MODES_JSON = stringPreferencesKey("student_billing_modes_json")
         val ACTIVE_PLAN_CODE = stringPreferencesKey("active_plan_code")
         val SUBSCRIPTION_PLANS_JSON = stringPreferencesKey("subscription_plans_json")
+        val AI_MENU_ENABLED = booleanPreferencesKey("ai_menu_enabled")
+        val AI_CHAT_SESSIONS_JSON = stringPreferencesKey("ai_chat_sessions_json")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -310,7 +336,9 @@ class AppPreferences(private val context: Context) {
             billingCycleMode = BillingCycleMode.fromCode(p[Keys.BILLING_CYCLE_MODE]),
             studentBillingModesJson = p[Keys.STUDENT_BILLING_MODES_JSON] ?: "{}",
             activePlanCode = p[Keys.ACTIVE_PLAN_CODE]?.takeIf { it.isNotBlank() } ?: "premium",
-            subscriptionPlansJson = p[Keys.SUBSCRIPTION_PLANS_JSON] ?: "[]"
+            subscriptionPlansJson = p[Keys.SUBSCRIPTION_PLANS_JSON] ?: "[]",
+            aiMenuEnabled = p[Keys.AI_MENU_ENABLED] ?: true,
+            aiChatSessionsJson = p[Keys.AI_CHAT_SESSIONS_JSON] ?: "[]"
         )
     }
 
@@ -542,6 +570,30 @@ class AppPreferences(private val context: Context) {
     suspend fun saveSubscriptionPlans(plans: List<SubscriptionPlanConfig>) {
         context.dataStore.edit {
             it[Keys.SUBSCRIPTION_PLANS_JSON] = prefsJson.encodeToString(plans)
+        }
+    }
+
+    suspend fun setAiMenuEnabled(enabled: Boolean) {
+        context.dataStore.edit {
+            it[Keys.AI_MENU_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveAiChatSessions(sessions: List<AiChatSessionRecord>) {
+        val capped = sessions
+            .sortedByDescending { it.updatedAtMs }
+            .take(30)
+            .map { s ->
+                if (s.messages.size > 80) s.copy(messages = s.messages.takeLast(80)) else s
+            }
+        context.dataStore.edit {
+            it[Keys.AI_CHAT_SESSIONS_JSON] = prefsJson.encodeToString(capped)
+        }
+    }
+
+    suspend fun clearLastSyncError() {
+        context.dataStore.edit {
+            it.remove(Keys.LAST_SYNC_ERROR)
         }
     }
 }

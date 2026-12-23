@@ -174,13 +174,18 @@ fun SubscriptionScreen(
     isLockedMode: Boolean = false,
     onLogout: (() -> Unit)? = null,
     availablePlans: List<SubscriptionPlanConfig> = SubscriptionPlanConfig.defaults(),
-    activePlanCode: String = "premium"
+    activePlanCode: String = "premium",
+    onRefreshPlans: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
     val soundOn = LocalSoundEnabled.current
     val reduced = LocalReducedMotion.current
     val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        onRefreshPlans()
+    }
 
     val plans = remember(availablePlans) {
         availablePlans.ifEmpty { SubscriptionPlanConfig.defaults() }
@@ -261,6 +266,17 @@ fun SubscriptionScreen(
                                 color = c.red
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = {
+                            onRefreshPlans()
+                            onRefreshSync()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("subscription_refresh_plans_button")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh plans")
                     }
                     if (isLockedMode && onLogout != null) {
                         IconButton(onClick = onLogout, modifier = Modifier.size(48.dp)) {
@@ -849,7 +865,9 @@ fun SettingsScreen(
     onTestGeminiKey: (apiKey: String, model: String, onResult: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
     onAddCustomModel: (String) -> Unit = {},
     onUseAdminDefaultModel: () -> Unit = {},
-    onSetBillingCycleMode: (BillingCycleMode) -> Unit = {}
+    onSetBillingCycleMode: (BillingCycleMode) -> Unit = {},
+    onSetAiMenuEnabled: (Boolean) -> Unit = {},
+    onOpenSyncSheet: () -> Unit = onSyncNow
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -1198,6 +1216,28 @@ fun SettingsScreen(
                             }
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Enable AI Menu", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+                                Text(
+                                    "Show & activate full-screen AI Assistant in More",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = prefs.aiMenuEnabled,
+                                onCheckedChange = { enabled ->
+                                    SoundEffectsManager.playTap(soundOn)
+                                    onSetAiMenuEnabled(enabled)
+                                }
+                            )
+                        }
+
                         OutlinedTextField(
                             value = draftKey,
                             onValueChange = { draftKey = it; testResult = null },
@@ -1422,8 +1462,24 @@ fun SettingsScreen(
                                 Text("Restore")
                             }
                         }
-                        OutlinedButton(onClick = onSyncNow, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                            Text(s.syncNow)
+                        val syncNote = when {
+                            syncStatus.isSyncing -> "Syncing with cloud now…"
+                            !syncStatus.isOnline -> "Offline — saved locally on this phone"
+                            syncStatus.pendingCount > 0 -> "${syncStatus.pendingCount} change(s) waiting to sync"
+                            syncStatus.lastError != null -> "Saved safely on phone • Tap for sync details"
+                            syncStatus.lastSyncedAtMs != null -> "Last synced ${MoneyAndDates.formatTimestamp(syncStatus.lastSyncedAtMs)}"
+                            else -> "Ready to sync"
+                        }
+                        Text(
+                            text = syncNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onOpenSyncSheet,
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Text("Cloud Sync & Status")
                         }
                     }
                 }

@@ -1,15 +1,11 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -34,8 +30,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,20 +48,22 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -88,23 +85,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import com.example.R
 import com.example.data.local.AttendanceEntity
 import com.example.data.local.DriverEntity
+import com.example.data.local.ExpenseEntity
+import com.example.data.local.GuardianEntity
 import com.example.data.local.SchoolEntity
 import com.example.data.local.StopCoord
 import com.example.data.local.StudentEntity
 import com.example.domain.IntentHelpers
 import com.example.domain.InvoiceLedgerRow
 import com.example.domain.MoneyAndDates
+import com.example.domain.QrCardRenderer
 import com.example.domain.SubscriptionAccessStatus
 import com.example.domain.SubscriptionEvaluation
 import com.example.domain.SyncStatusState
 import com.example.domain.TemplateFormatter
 import com.example.domain.TemplateType
 import com.example.domain.TripType
-import com.example.ui.components.AiInsightCard
 import com.example.ui.components.AnimatedAutoEmptyState
 import com.example.ui.components.AnimatedMoneyText
 import com.example.ui.components.AutoSaathiCard
@@ -112,36 +110,23 @@ import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.StaggeredReveal
 import com.example.ui.components.SubscriptionReadOnlyBanner
-import com.example.ui.components.SyncStatusBanner
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalStrings
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.runtime.rememberCoroutineScope
-import com.example.domain.QrCardRenderer
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import kotlin.math.absoluteValue
-
-private enum class HomeHeroSlide {
-    TRIP,
-    MONEY,
-    DUE_ALERT,
-    ROUTE
-}
 
 @Composable
 fun HomeScreen(
     driver: DriverEntity?,
     schools: List<SchoolEntity>,
     students: List<StudentEntity>,
+    guardians: List<GuardianEntity> = emptyList(),
+    expenses: List<ExpenseEntity> = emptyList(),
     todayAttendance: List<AttendanceEntity>,
-    recentAttendance: List<AttendanceEntity> = emptyList(),
     currentMonthLedger: List<InvoiceLedgerRow>,
     stopCoords: Map<String, StopCoord> = emptyMap(),
     syncStatus: SyncStatusState,
@@ -157,12 +142,9 @@ fun HomeScreen(
     onAddStudent: () -> Unit,
     onOpenStudents: () -> Unit,
     onOpenSubscription: () -> Unit,
-    hasGeminiKey: Boolean = false,
-    aiQuickInsight: String? = null,
-    aiInsightBusy: Boolean = false,
-    onRefreshAiInsight: () -> Unit = {},
-    onOpenAiSheet: () -> Unit = {},
-    allowQrShare: Boolean = true
+    allowQrShare: Boolean = true,
+    onOpenStudentDetail: (String) -> Unit = {},
+    onOpenSyncSheet: () -> Unit = onSyncNow
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -176,10 +158,10 @@ fun HomeScreen(
     val otherTrip = if (currentTrip == TripType.MORNING) TripType.RETURN else TripType.MORNING
 
     val currentTripRecs = remember(todayAttendance, currentTrip) {
-        todayAttendance.filter { it.trip == currentTrip.code }
+        todayAttendance.filter { it.trip.equals(currentTrip.code, ignoreCase = true) }
     }
     val otherTripRecs = remember(todayAttendance, otherTrip) {
-        todayAttendance.filter { it.trip == otherTrip.code }
+        todayAttendance.filter { it.trip.equals(otherTrip.code, ignoreCase = true) }
     }
     val currentMarkedIds = remember(currentTripRecs) { currentTripRecs.map { it.studentId }.toSet() }
     val currentMarkedCount = currentTripRecs.size.coerceAtMost(activeStudents.size)
@@ -187,17 +169,30 @@ fun HomeScreen(
     val nextStudent = remember(activeStudents, currentMarkedIds) {
         activeStudents.firstOrNull { it.id !in currentMarkedIds }
     }
+    val nextStudentPhone = remember(nextStudent, guardians) {
+        nextStudent?.let { st ->
+            guardians.filter { it.studentId == st.id }
+                .firstOrNull { it.isPrimary }?.phone
+                ?.ifBlank { guardians.firstOrNull { it.studentId == st.id }?.phone.orEmpty() }
+        }.orEmpty()
+    }
 
-    val monthCollected = currentMonthLedger.sumOf { it.paidThisMonthPaise }
-    val monthPending = currentMonthLedger.sumOf { it.totalDuePaise.coerceAtLeast(0L) }
+    val currentMonth = remember { MoneyAndDates.currentMonthIso() }
+    val monthCollected = remember(currentMonthLedger) { currentMonthLedger.sumOf { it.paidThisMonthPaise } }
+    val monthPending = remember(currentMonthLedger) { currentMonthLedger.sumOf { it.totalDuePaise.coerceAtLeast(0L) } }
+    val monthExpenses = remember(expenses, currentMonth) {
+        expenses.filter { it.date.startsWith(currentMonth) }.sumOf { it.amountPaise }
+    }
+    val monthProfit = monthCollected - monthExpenses
+
     val todayDay = remember { LocalDate.now().dayOfMonth }
     val dueDateRows = remember(currentMonthLedger, todayDay) {
         currentMonthLedger
             .filter { it.totalDuePaise > 0L && todayDay >= it.dueDay }
             .sortedByDescending { todayDay - it.dueDay }
     }
-    val dueTotalPaise = dueDateRows.sumOf { it.totalDuePaise }
-    val unpaidParentsCount = currentMonthLedger.count { it.totalDuePaise > 0L }
+    val dueTotalPaise = remember(dueDateRows) { dueDateRows.sumOf { it.totalDuePaise } }
+    val unpaidParentsCount = remember(currentMonthLedger) { currentMonthLedger.count { it.totalDuePaise > 0L } }
     val totalStopsCount = activeStudents.size + schools.size
     val pinnedStopsCount = remember(activeStudents, schools, stopCoords) {
         activeStudents.count { stopCoords.containsKey("student:${it.id}") } +
@@ -218,25 +213,6 @@ fun HomeScreen(
         subscriptionEval.status == SubscriptionAccessStatus.GRACE ||
         subscriptionEval.expiresSoon
 
-    val heroSlides = remember(activeStudents.isNotEmpty(), dueDateRows.isNotEmpty()) {
-        buildList {
-            if (activeStudents.isNotEmpty()) add(HomeHeroSlide.TRIP)
-            if (dueDateRows.isNotEmpty()) add(HomeHeroSlide.DUE_ALERT)
-            add(HomeHeroSlide.MONEY)
-            add(HomeHeroSlide.ROUTE)
-        }
-    }
-    val pagerState = rememberPagerState(pageCount = { heroSlides.size })
-
-    // Gentle auto-advance on hero slider unless reduced motion or dragging
-    LaunchedEffect(heroSlides.size, reduced, pagerState.isScrollInProgress) {
-        if (!reduced && heroSlides.size > 1 && !pagerState.isScrollInProgress) {
-            delay(5500L)
-            val next = (pagerState.currentPage + 1) % heroSlides.size
-            pagerState.animateScrollToPage(next)
-        }
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -248,21 +224,21 @@ fun HomeScreen(
                 .widthIn(max = 640.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Compact Header with Driver Portrait Avatar, Greeting, Date, Route Map & Cloud Sync
+            // 1. Clean Driver Header
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
                         onClick = { showEditProfile = true },
                         shape = CircleShape,
-                        border = BorderStroke(2.5.dp, c.accent),
+                        border = BorderStroke(2.dp, c.accent),
                         color = c.accent,
                         modifier = Modifier
                             .size(50.dp)
@@ -291,39 +267,32 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = dateLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    // Quick Live Map Button
-                    Surface(
-                        onClick = onOpenRouteMap,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 2.dp,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("home_top_map_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Map,
-                                contentDescription = s.routeMapTitle,
-                                tint = c.blue,
-                                modifier = Modifier.size(22.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = dateLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            if (activeStudents.isNotEmpty()) {
+                                Text(
+                                    text = "• ${activeStudents.size} students",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 
-                    // Cloud Sync Icon w/ pending badge
+                    // Calm Cloud Sync Icon (opens Sync Details sheet instead of showing intrusive error banners)
                     Box(contentAlignment = Alignment.Center) {
                         IconButton(
-                            onClick = onSyncNow,
+                            onClick = onOpenSyncSheet,
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("home_sync_icon_button")
@@ -331,12 +300,12 @@ fun HomeScreen(
                             val syncIcon = when {
                                 syncStatus.isSyncing -> Icons.Rounded.Sync
                                 !syncStatus.isOnline -> Icons.Rounded.CloudOff
-                                syncStatus.pendingCount > 0 -> Icons.Rounded.CloudUpload
+                                syncStatus.pendingCount > 0 || syncStatus.lastError != null -> Icons.Rounded.CloudUpload
                                 else -> Icons.Rounded.CloudDone
                             }
                             val syncTint = when {
-                                syncStatus.lastError != null -> c.red
-                                syncStatus.pendingCount > 0 -> c.amber
+                                syncStatus.isSyncing -> c.blue
+                                syncStatus.pendingCount > 0 || syncStatus.lastError != null -> c.amber
                                 syncStatus.isOnline -> c.green
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
@@ -350,7 +319,7 @@ fun HomeScreen(
                         if (syncStatus.pendingCount > 0) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (syncStatus.lastError != null) c.red else c.amber,
+                                color = c.amber,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .padding(top = 6.dp, end = 6.dp)
@@ -367,18 +336,11 @@ fun HomeScreen(
                 }
             }
 
-            // Sync Failure Banner ONLY
-            item {
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    SyncStatusBanner(syncState = syncStatus, onSyncNow = onSyncNow, showOnlyOnFailure = true)
-                }
-            }
-
-            // Animated Trial / Membership Purchase Promo Banner (always visible during trial/grace!)
+            // Trial / Grace Upgrade Banner
             if (showTrialPromo) {
                 item {
                     StaggeredReveal(index = 0) {
-                        AnimatedTrialPromoCard(
+                        SlimTrialBanner(
                             eval = subscriptionEval,
                             reduced = reduced,
                             onBuyClick = onOpenSubscription,
@@ -394,111 +356,7 @@ fun HomeScreen(
                 }
             }
 
-            // 2. Hero Swipeable Slider (Current Trip, Due Alert, Money Donut, Route Map)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HorizontalPager(
-                        state = pagerState,
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        pageSpacing = 12.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_hero_pager")
-                    ) { page ->
-                        val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
-                        val cardScale = if (reduced) 1f else lerp(1f, 0.94f, pageOffset.coerceIn(0f, 1f))
-                        val cardAlpha = if (reduced) 1f else lerp(1f, 0.78f, pageOffset.coerceIn(0f, 1f))
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer {
-                                    scaleX = cardScale
-                                    scaleY = cardScale
-                                    alpha = cardAlpha
-                                }
-                        ) {
-                            when (heroSlides[page]) {
-                                HomeHeroSlide.TRIP -> IllustratedTripHeroCard(
-                                    tripType = currentTrip,
-                                    markedCount = currentMarkedCount,
-                                    totalCount = activeStudents.size,
-                                    nextStudent = nextStudent,
-                                    reduced = reduced,
-                                    onStartClick = { onOpenTrip(currentTrip) }
-                                )
-                                HomeHeroSlide.DUE_ALERT -> DueDateHeroSlideCard(
-                                    dueCount = dueDateRows.size,
-                                    dueTotalPaise = dueTotalPaise,
-                                    onRemindAll = onOpenReminders,
-                                    onOpenFees = onOpenFees
-                                )
-                                HomeHeroSlide.MONEY -> HomeMoneyDonutCard(
-                                    monthLabel = MoneyAndDates.formatMonthLabel(MoneyAndDates.currentMonthIso(), lang),
-                                    collectedPaise = monthCollected,
-                                    pendingPaise = monthPending,
-                                    reduced = reduced,
-                                    onClick = onOpenFees
-                                )
-                                HomeHeroSlide.ROUTE -> RoutePreviewSlideCard(
-                                    pinnedCount = pinnedStopsCount,
-                                    totalCount = totalStopsCount,
-                                    onOpenMap = onOpenRouteMap
-                                )
-                            }
-                        }
-                    }
-
-                    // Animated Sliding Indicator Pills
-                    if (heroSlides.size > 1) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            repeat(heroSlides.size) { idx ->
-                                val selected = idx == pagerState.currentPage
-                                val pillW by animateDpAsState(
-                                    targetValue = if (selected) 24.dp else 8.dp,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    ),
-                                    label = "homeDotW"
-                                )
-                                val pillColor by animateColorAsState(
-                                    targetValue = if (selected) c.accent else MaterialTheme.colorScheme.outlineVariant,
-                                    animationSpec = tween(220),
-                                    label = "homeDotColor"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .height(8.dp)
-                                        .width(pillW)
-                                        .clip(CircleShape)
-                                        .background(pillColor)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Live Gemini AI Insight Banner (taps to open AI chat or key setup)
-            item {
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    AiInsightCard(
-                        hasApiKey = hasGeminiKey,
-                        insightText = aiQuickInsight,
-                        busy = aiInsightBusy,
-                        onRefresh = onRefreshAiInsight,
-                        onOpenChat = onOpenAiSheet
-                    )
-                }
-            }
-
-            // Empty state prompt when no students added yet
+            // 2. Main Focus: Today's Current Trip Card (Unmistakable & Instant to Read)
             if (activeStudents.isEmpty()) {
                 item {
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -511,63 +369,156 @@ fun HomeScreen(
                     }
                 }
             } else {
-                // 3. Slim Other Trip Quick Switch Row
+                item {
+                    StaggeredReveal(index = 0) {
+                        ClearTripHeroCard(
+                            tripType = currentTrip,
+                            markedCount = currentMarkedCount,
+                            totalCount = activeStudents.size,
+                            nextStudent = nextStudent,
+                            nextStudentPhone = nextStudentPhone,
+                            reduced = reduced,
+                            onCallNext = {
+                                if (nextStudentPhone.isNotBlank()) {
+                                    IntentHelpers.openDialer(context, nextStudentPhone)
+                                }
+                            },
+                            onStartClick = { onOpenTrip(currentTrip) },
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+                }
+
+                // 3. Compact Row: Other Trip + Live Route Map
                 item {
                     StaggeredReveal(index = 1) {
-                        AutoSaathiCard(
-                            onClick = { onOpenTrip(otherTrip) },
-                            cornerRadius = 20.dp,
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .testTag("home_other_trip_row")
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
+                            // Other Trip Card
+                            AutoSaathiCard(
+                                onClick = { onOpenTrip(otherTrip) },
+                                cornerRadius = 18.dp,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(62.dp)
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    .weight(1.25f)
+                                    .testTag("home_other_trip_row")
                             ) {
-                                Box(
+                                Row(
                                     modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .height(64.dp)
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (otherTrip == TripType.MORNING) Icons.Rounded.WbSunny else Icons.Rounded.WbTwilight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (otherTrip == TripType.MORNING) s.morningTrip else s.returnTrip,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "$otherMarkedCount / ${activeStudents.size} done",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (otherMarkedCount >= activeStudents.size) c.green else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
                                     Icon(
-                                        imageVector = if (otherTrip == TripType.MORNING) Icons.Rounded.WbSunny else Icons.Rounded.WbTwilight,
+                                        imageVector = Icons.Rounded.ChevronRight,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(22.dp)
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                Text(
-                                    text = if (otherTrip == TripType.MORNING) s.morningTrip else s.returnTrip,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "$otherMarkedCount/${activeStudents.size}",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (otherMarkedCount >= activeStudents.size && activeStudents.isNotEmpty()) c.green else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            }
+
+                            // Route Map Quick Pill
+                            AutoSaathiCard(
+                                onClick = onOpenRouteMap,
+                                cornerRadius = 18.dp,
+                                modifier = Modifier
+                                    .weight(0.95f)
+                                    .testTag("home_top_map_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp)
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(c.blueBg),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Map,
+                                            contentDescription = s.routeMapTitle,
+                                            tint = c.blue,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Route Map",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "$pinnedStopsCount/$totalStopsCount pins",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 4. Horizontal Slider of Students Who Reached Their Fee Due Date!
+            // 4. Clear Monthly Money Summary Card
+            item {
+                StaggeredReveal(index = 1) {
+                    ClearMoneySummaryCard(
+                        monthLabel = MoneyAndDates.formatMonthLabel(currentMonth, lang),
+                        collectedPaise = monthCollected,
+                        pendingPaise = monthPending,
+                        expensesPaise = monthExpenses,
+                        profitPaise = monthProfit,
+                        reduced = reduced,
+                        onClick = onOpenFees,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
+            // 5. Overdue / Due Fees Alert Slider (only when action needed)
             if (dueDateRows.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -580,28 +531,46 @@ fun HomeScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.NotificationsActive,
-                                    contentDescription = null,
-                                    tint = c.red,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = s.dueDateTitle,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = c.red
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(c.redBg),
+                                    contentAlignment = Alignment.Center
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = c.red,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = s.dueDateTitle,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+                                        Surface(shape = CircleShape, color = c.red) {
+                                            Text(
+                                                text = "${dueDateRows.size}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = "${dueDateRows.size}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        text = "Total due: ${MoneyAndDates.formatPaise(dueTotalPaise)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.red
                                     )
                                 }
                             }
@@ -614,7 +583,7 @@ fun HomeScreen(
                                     text = s.remindAll,
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = c.green,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
                         }
@@ -626,7 +595,7 @@ fun HomeScreen(
                         ) {
                             items(dueDateRows, key = { it.invoiceId }) { row ->
                                 val daysLate = (todayDay - row.dueDay).coerceAtLeast(0)
-                                DueStudentSliderCard(
+                                DueStudentCard(
                                     row = row,
                                     daysLate = daysLate,
                                     showQr = !driver?.upiId.isNullOrBlank(),
@@ -636,11 +605,12 @@ fun HomeScreen(
                                         }
                                     },
                                     onWhatsApp = {
+                                        val cycleLabel = row.billingCycleLabel.ifBlank { MoneyAndDates.formatMonthLabel(row.month, lang) }
                                         val msg = TemplateFormatter.format(
                                             template = TemplateFormatter.defaultTemplate(TemplateType.REMINDER, lang),
                                             parent = row.primaryParentName,
                                             student = row.studentName,
-                                            month = row.billingCycleLabel.ifBlank { MoneyAndDates.formatMonthLabel(row.month, lang) },
+                                            month = cycleLabel,
                                             due = MoneyAndDates.formatPaise(row.totalDuePaise),
                                             upi = driver?.upiId.orEmpty()
                                         )
@@ -685,18 +655,19 @@ fun HomeScreen(
                                             }
                                         }
                                     },
-                                    onCollect = onOpenFees
+                                    onCollect = onOpenFees,
+                                    onOpenDetail = { onOpenStudentDetail(row.studentId) }
                                 )
                             }
                         }
                     }
                 }
             } else if (unpaidParentsCount > 0) {
-                // Compact Needs Action pill card when unpaid students exist (not yet overdue)
                 item {
                     AutoSaathiCard(
                         onClick = onOpenReminders,
                         containerColor = c.amberBg,
+                        cornerRadius = 18.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -705,19 +676,19 @@ fun HomeScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = c.amber)
                             Text(
                                 text = s.unpaidParentsFmt.format(unpaidParentsCount),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 modifier = Modifier.weight(1f)
                             )
                             Surface(
                                 onClick = onOpenReminders,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = c.accent
                             ) {
                                 Text(
@@ -732,16 +703,16 @@ fun HomeScreen(
                 }
             }
 
-            // 5. Easy-Access Quick Tiles (Add Student, Live Map, Expenses, Reports)
+            // 6. Clean 3-Tile Quick Actions (Easy to Tap, Zero Clutter)
             item {
                 StaggeredReveal(index = 2) {
                     Column(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = s.quickActions,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 4.dp)
                         )
@@ -749,7 +720,7 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            HomeUtilityTile(
+                            HomeActionTile(
                                 label = s.addStudent,
                                 icon = Icons.Rounded.PersonAdd,
                                 iconBg = MaterialTheme.colorScheme.primaryContainer,
@@ -760,17 +731,7 @@ fun HomeScreen(
                                     .weight(1f)
                                     .testTag("home_tile_add_student")
                             )
-                            HomeUtilityTile(
-                                label = s.routeMapTitle,
-                                icon = Icons.Rounded.Map,
-                                iconBg = c.blueBg,
-                                iconTint = c.blue,
-                                onClick = onOpenRouteMap,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_tile_route_map")
-                            )
-                            HomeUtilityTile(
+                            HomeActionTile(
                                 label = s.expensesShort,
                                 icon = Icons.Rounded.LocalGasStation,
                                 iconBg = c.amberBg,
@@ -780,7 +741,7 @@ fun HomeScreen(
                                     .weight(1f)
                                     .testTag("home_tile_expenses")
                             )
-                            HomeUtilityTile(
+                            HomeActionTile(
                                 label = s.reportsShort,
                                 icon = Icons.Rounded.Assessment,
                                 iconBg = c.greenBg,
@@ -810,7 +771,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun AnimatedTrialPromoCard(
+private fun SlimTrialBanner(
     eval: SubscriptionEvaluation,
     reduced: Boolean,
     onBuyClick: () -> Unit,
@@ -822,134 +783,88 @@ private fun AnimatedTrialPromoCard(
     val isGrace = eval.status == SubscriptionAccessStatus.GRACE
     val subtitleText = if (isGrace) s.promoGraceSubFmt.format(daysLeft) else s.promoSubFmt.format(daysLeft)
 
-    val pulseTransition = rememberInfiniteTransition(label = "promoPulse")
-    val glowAlpha by pulseTransition.animateFloat(
+    val pulse = rememberInfiniteTransition(label = "trialGlow")
+    val glowAlpha by pulse.animateFloat(
         initialValue = 0.45f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glowAlpha"
-    )
-    val crownScale by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.06f,
+        targetValue = 0.95f,
         animationSpec = infiniteRepeatable(
             animation = tween(1300, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "crownScale"
+        label = "trialGlowAlpha"
     )
-
-    val borderAlpha = if (reduced) 0.9f else glowAlpha
+    val borderAlpha = if (reduced) 0.75f else glowAlpha
 
     Surface(
         onClick = onBuyClick,
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        shadowElevation = 6.dp,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (c.isDark) 0.35f else 0.75f),
+        border = BorderStroke(1.5.dp, c.accent.copy(alpha = borderAlpha)),
         modifier = modifier
             .fillMaxWidth()
-            .border(
-                width = 2.dp,
-                color = c.accent.copy(alpha = borderAlpha),
-                shape = RoundedCornerShape(24.dp)
-            )
             .testTag("home_trial_promo_card")
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF1F222A), Color(0xFF2E2610))
-                    )
-                )
-                .padding(14.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(13.dp))
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.img_pro_crown_1797938749535),
+                    contentDescription = s.promoTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WorkspacePremium,
+                        contentDescription = null,
+                        tint = if (c.isDark) c.accent else MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = s.promoTrialBadge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                onClick = onBuyClick,
+                shape = RoundedCornerShape(12.dp),
+                color = c.accent,
+                modifier = Modifier.height(48.dp)
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .graphicsLayer {
-                            if (!reduced) {
-                                scaleX = crownScale
-                                scaleY = crownScale
-                            }
-                        }
-                        .clip(RoundedCornerShape(18.dp))
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.img_pro_crown_1797938749535),
-                        contentDescription = s.promoTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = c.accent
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WorkspacePremium,
-                                contentDescription = null,
-                                tint = c.onAccent,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = s.promoTrialBadge,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = c.onAccent
-                            )
-                        }
-                    }
                     Text(
-                        text = s.promoTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = s.buyMembership,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = c.onAccent,
+                        maxLines = 1
                     )
-                    Text(
-                        text = subtitleText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.85f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Surface(
-                    onClick = onBuyClick,
-                    shape = RoundedCornerShape(14.dp),
-                    color = c.accent,
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = s.buyMembership,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = c.onAccent,
-                            maxLines = 1
-                        )
-                    }
                 }
             }
         }
@@ -957,13 +872,16 @@ private fun AnimatedTrialPromoCard(
 }
 
 @Composable
-private fun IllustratedTripHeroCard(
+private fun ClearTripHeroCard(
     tripType: TripType,
     markedCount: Int,
     totalCount: Int,
     nextStudent: StudentEntity?,
+    nextStudentPhone: String,
     reduced: Boolean,
-    onStartClick: () -> Unit
+    onCallNext: () -> Unit,
+    onStartClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -971,7 +889,7 @@ private fun IllustratedTripHeroCard(
     val targetFraction = if (totalCount > 0) (markedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
     val animFraction by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = if (reduced) tween(0) else tween(700, easing = FastOutSlowInEasing),
+        animationSpec = if (reduced) tween(0) else tween(650, easing = FastOutSlowInEasing),
         label = "tripProgress"
     )
 
@@ -984,31 +902,28 @@ private fun IllustratedTripHeroCard(
 
     Surface(
         shape = RoundedCornerShape(26.dp),
-        color = Color(0xFF1A1D24),
+        color = MaterialTheme.colorScheme.surface,
         shadowElevation = 6.dp,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .height(216.dp)
             .testTag("home_current_trip_card")
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Generated auto illustration backdrop
+        Box(modifier = Modifier.fillMaxWidth()) {
             Image(
                 painter = painterResource(R.drawable.img_auto_hero_1797938750239),
                 contentDescription = tripLabel,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.matchParentSize()
             )
-            // High-contrast warm dark scrim so text stays crystal clear outdoors
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xE817191F),
-                                Color(0xCC17191F),
-                                Color(0xF017191F)
+                                Color(0xE010141E),
+                                Color(0xD810141E),
+                                Color(0xF210141E)
                             )
                         )
                     )
@@ -1016,9 +931,9 @@ private fun IllustratedTripHeroCard(
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .padding(18.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1027,8 +942,8 @@ private fun IllustratedTripHeroCard(
                 ) {
                     Column {
                         Text(
-                            text = s.currentTrip,
-                            style = MaterialTheme.typography.labelMedium,
+                            text = s.currentTrip.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = c.accent
                         )
                         Text(
@@ -1038,11 +953,11 @@ private fun IllustratedTripHeroCard(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isComplete) c.green else Color.White.copy(alpha = 0.14f)
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isComplete) c.green else Color.White.copy(alpha = 0.16f)
                     ) {
                         Text(
-                            text = "$markedCount/$totalCount",
+                            text = "$markedCount / $totalCount",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1050,11 +965,11 @@ private fun IllustratedTripHeroCard(
                     }
                 }
 
-                // Moving auto icon progress bar
+                // Moving Auto Progress Bar
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(30.dp),
+                        .height(28.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     val iconSize = 26.dp
@@ -1091,34 +1006,69 @@ private fun IllustratedTripHeroCard(
                     }
                 }
 
-                // Next stop hint
+                // Next Stop Info Strip + Quick Call
                 if (isComplete) {
-                    Text(
-                        text = s.tripCompleted,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF86EFAC)
-                    )
-                } else if (nextStudent != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.Place, contentDescription = null, tint = c.accent, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.CheckCircle, null, tint = Color(0xFF86EFAC), modifier = Modifier.size(18.dp))
                         Text(
-                            text = buildString {
-                                append(s.nextStop)
-                                append(": ")
-                                append(nextStudent.name)
-                                if (nextStudent.pickupPoint.isNotBlank()) {
-                                    append(" • ")
-                                    append(nextStudent.pickupPoint)
-                                }
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = Color.White.copy(alpha = 0.92f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = s.tripCompleted,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFF86EFAC)
                         )
+                    }
+                } else if (nextStudent != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Place,
+                            contentDescription = null,
+                            tint = c.accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${s.nextStop}: ${nextStudent.name}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (nextStudent.pickupPoint.isNotBlank()) {
+                                Text(
+                                    text = nextStudent.pickupPoint,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (nextStudentPhone.isNotBlank()) {
+                            IconButton(
+                                onClick = onCallNext,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(c.green.copy(alpha = 0.24f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Call,
+                                    contentDescription = s.callParent,
+                                    tint = Color(0xFF86EFAC),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1136,155 +1086,171 @@ private fun IllustratedTripHeroCard(
 }
 
 @Composable
-private fun DueDateHeroSlideCard(
-    dueCount: Int,
-    dueTotalPaise: Long,
-    onRemindAll: () -> Unit,
-    onOpenFees: () -> Unit
+private fun ClearMoneySummaryCard(
+    monthLabel: String,
+    collectedPaise: Long,
+    pendingPaise: Long,
+    expensesPaise: Long,
+    profitPaise: Long,
+    reduced: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
-    Surface(
-        onClick = onOpenFees,
-        shape = RoundedCornerShape(26.dp),
-        color = c.redBg,
-        shadowElevation = 4.dp,
-        modifier = Modifier
+    val total = (collectedPaise + pendingPaise).coerceAtLeast(0L)
+    val targetFrac = if (total > 0L) (collectedPaise.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+    val animFrac by animateFloatAsState(
+        targetValue = targetFrac,
+        animationSpec = if (reduced) tween(0) else tween(750, easing = FastOutSlowInEasing),
+        label = "homeMoneyDonut"
+    )
+    val pct = (targetFrac * 100f).toInt()
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+
+    AutoSaathiCard(
+        onClick = onClick,
+        cornerRadius = 22.dp,
+        modifier = modifier
             .fillMaxWidth()
-            .height(216.dp)
+            .testTag("home_money_card")
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(c.red.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = c.red)
-                }
-                Column {
-                    Text(
-                        text = s.dueDateTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = c.red
-                    )
-                    Text(
-                        text = s.dueStudentsCountFmt.format(dueCount),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "${s.moneySummary} • $monthLabel",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
             }
-            AnimatedMoneyText(
-                amountPaise = dueTotalPaise,
-                style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.Bold),
-                color = c.red
-            )
-            BigPrimaryButton(
-                text = s.remindAll,
-                icon = Icons.Rounded.NotificationsActive,
-                containerColor = c.red,
-                contentColor = Color.White,
-                onClick = onRemindAll
-            )
-        }
-    }
-}
 
-@Composable
-private fun RoutePreviewSlideCard(
-    pinnedCount: Int,
-    totalCount: Int,
-    onOpenMap: () -> Unit
-) {
-    val s = LocalStrings.current
-    val c = LocalSchoolAutoColors.current
-    Surface(
-        onClick = onOpenMap,
-        shape = RoundedCornerShape(26.dp),
-        shadowElevation = 6.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(216.dp)
-            .testTag("home_route_slide_card")
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Image(
-                painter = painterResource(R.drawable.img_walkthrough_route_1797938750582),
-                contentDescription = s.routePreviewTitle,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0x5517191F), Color(0xCC17191F))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(modifier = Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+                    Canvas(modifier = Modifier.size(76.dp)) {
+                        val strokeW = 10.dp.toPx()
+                        val inset = strokeW / 2f
+                        val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                        val topLeft = Offset(inset, inset)
+                        val stroke = Stroke(width = strokeW, cap = StrokeCap.Round)
+
+                        drawArc(
+                            color = if (total > 0L) c.red.copy(alpha = 0.22f) else trackColor,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = stroke
                         )
+                        if (animFrac > 0.01f) {
+                            drawArc(
+                                color = c.green,
+                                startAngle = -90f,
+                                sweepAngle = 360f * animFrac,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = stroke
+                            )
+                        }
+                    }
+                    Text(
+                        text = "$pct%",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (total > 0L && pct >= 80) c.green else MaterialTheme.colorScheme.onSurface
                     )
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = c.accent
+                }
+
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = s.routePreviewSubFmt.format(pinnedCount, totalCount),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = c.onAccent,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = s.collected,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        AnimatedMoneyText(
+                            amountPaise = collectedPaise,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = c.green
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = s.pending,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = MoneyAndDates.formatPaise(pendingPaise),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (pendingPaise > 0L) c.red else c.green,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = s.routePreviewTitle,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White
-                    )
-                    BigPrimaryButton(
-                        text = s.openLiveMap,
-                        icon = Icons.Rounded.Map,
-                        containerColor = c.accent,
-                        contentColor = c.onAccent,
-                        onClick = onOpenMap
-                    )
-                }
+            }
+
+            HorizontalDivider(thickness = 0.7.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Expenses: ${MoneyAndDates.formatPaise(expensesPaise)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Profit: ${MoneyAndDates.formatPaise(profitPaise)}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = if (profitPaise >= 0L) c.green else c.red
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DueStudentSliderCard(
+private fun DueStudentCard(
     row: InvoiceLedgerRow,
     daysLate: Int,
     showQr: Boolean,
     onCall: () -> Unit,
     onWhatsApp: () -> Unit,
     onSendQr: () -> Unit,
-    onCollect: () -> Unit
+    onCollect: () -> Unit,
+    onOpenDetail: () -> Unit = onCollect
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
     AutoSaathiCard(
-        onClick = onCollect,
-        cornerRadius = 22.dp,
+        onClick = onOpenDetail,
+        cornerRadius = 20.dp,
         modifier = Modifier.width(268.dp)
     ) {
         Column(
@@ -1307,12 +1273,13 @@ private fun DueStudentSliderCard(
                     )
                     Text(
                         text = row.billingCycleLabel.ifBlank { row.schoolName.ifBlank { row.studentClass } },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Spacer(Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = if (daysLate == 0) c.amberBg else c.redBg
@@ -1393,122 +1360,7 @@ private fun DueStudentSliderCard(
 }
 
 @Composable
-private fun HomeMoneyDonutCard(
-    monthLabel: String,
-    collectedPaise: Long,
-    pendingPaise: Long,
-    reduced: Boolean,
-    onClick: () -> Unit
-) {
-    val s = LocalStrings.current
-    val c = LocalSchoolAutoColors.current
-    val total = (collectedPaise + pendingPaise).coerceAtLeast(0L)
-    val targetFrac = if (total > 0L) (collectedPaise.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-    val animFrac by animateFloatAsState(
-        targetValue = targetFrac,
-        animationSpec = if (reduced) tween(0) else tween(800, easing = FastOutSlowInEasing),
-        label = "moneyDonut"
-    )
-    val pct = (targetFrac * 100f).toInt()
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-
-    AutoSaathiCard(
-        onClick = onClick,
-        cornerRadius = 26.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(216.dp)
-            .testTag("home_money_card")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-                Canvas(modifier = Modifier.size(104.dp)) {
-                    val strokeW = 14.dp.toPx()
-                    val inset = strokeW / 2f
-                    val arcSize = Size(size.width - strokeW, size.height - strokeW)
-                    val topLeft = Offset(inset, inset)
-                    val stroke = Stroke(width = strokeW, cap = StrokeCap.Round)
-
-                    drawArc(
-                        color = if (total > 0L) c.red.copy(alpha = 0.22f) else trackColor,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = stroke
-                    )
-                    if (animFrac > 0.01f) {
-                        drawArc(
-                            color = c.green,
-                            startAngle = -90f,
-                            sweepAngle = 360f * animFrac,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = stroke
-                        )
-                    }
-                }
-                Text(
-                    text = "$pct%",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = if (total > 0L && pct >= 80) c.green else MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "${s.moneySummary} • $monthLabel",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Column {
-                    Text(
-                        text = s.collected,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.green
-                    )
-                    AnimatedMoneyText(
-                        amountPaise = collectedPaise,
-                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                        color = c.green
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "${s.pending}:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = MoneyAndDates.formatPaise(pendingPaise),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (pendingPaise > 0L) c.red else c.green,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeUtilityTile(
+private fun HomeActionTile(
     label: String,
     icon: ImageVector,
     iconBg: Color,
@@ -1520,13 +1372,13 @@ private fun HomeUtilityTile(
     AutoSaathiCard(
         onClick = onClick,
         enabled = enabled,
-        cornerRadius = 20.dp,
+        cornerRadius = 18.dp,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 14.dp),
+                .padding(horizontal = 8.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -1546,9 +1398,9 @@ private fun HomeUtilityTile(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )

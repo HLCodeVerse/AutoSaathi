@@ -142,10 +142,16 @@ object QrCardRenderer {
         canvas.drawText("Scan with PhonePe • GPay • Paytm • BHIM", width / 2f, 1022f, footerPaint)
 
         val dir = File(context.cacheDir, "qr_cards").apply { mkdirs() }
+        // Clean older QR card PNGs to prevent cache buildup
+        dir.listFiles()
+            ?.sortedByDescending { it.lastModified() }
+            ?.drop(5)
+            ?.forEach { old -> runCatching { old.delete() } }
         val safeName = studentName.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24).ifBlank { "student" }
         val file = File(dir, "pay_qr_${safeName}_${System.currentTimeMillis()}.png")
         FileOutputStream(file).use { out ->
             outBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            out.flush()
         }
         outBitmap.recycle()
         qrBitmap.recycle()

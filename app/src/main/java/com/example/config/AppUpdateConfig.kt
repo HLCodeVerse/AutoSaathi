@@ -16,10 +16,11 @@ import com.example.BuildConfig
  * Users can also set or override the `owner/repo` slug inside Settings -> App Updates.
  */
 object AppUpdateConfig {
-    val DEFAULT_GITHUB_REPO: String = BuildConfig.GITHUB_REPO
+    const val FALLBACK_GITHUB_REPO: String = "HLCodeVerse/AutoSaathi"
+    val DEFAULT_GITHUB_REPO: String = BuildConfig.GITHUB_REPO.ifBlank { FALLBACK_GITHUB_REPO }
 
     const val MAX_APK_BYTES: Long = 200L * 1024L * 1024L
-    const val AUTO_CHECK_INTERVAL_MS: Long = 30L * 60L * 1000L
+    const val AUTO_CHECK_INTERVAL_MS: Long = 15L * 60L * 1000L
 
     val ALLOWED_HOSTS: Set<String> = setOf(
         "api.github.com",
@@ -31,10 +32,16 @@ object AppUpdateConfig {
     private val REPO_SLUG_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
     fun isValidRepoSlug(slug: String): Boolean {
-        val trimmed = slug.trim().removePrefix("https://github.com/").removeSuffix("/")
-        return REPO_SLUG_REGEX.matches(trimmed)
+        return REPO_SLUG_REGEX.matches(normalizeRepoSlug(slug))
     }
 
     fun normalizeRepoSlug(slug: String): String =
-        slug.trim().removePrefix("https://github.com/").removeSuffix("/")
+        slug.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .removePrefix("git@github.com:")
+            .removeSuffix("/")
+            .removeSuffix(".git")
+            .removeSuffix("/")
+            .trim()
 }

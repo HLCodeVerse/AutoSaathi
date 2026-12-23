@@ -90,11 +90,19 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.withStyle
 import com.example.data.local.AiModelConfigItem
 import com.example.data.remote.AiChatMessage
+import com.example.data.remote.AiDriverSnapshot
 import com.example.data.remote.AiScreenContext
 import com.example.data.remote.GeminiAssistantService
 import com.example.domain.AppLanguage
+import com.example.domain.MoneyAndDates
 import com.example.ui.theme.LocalAppLanguage
 import androidx.compose.material.icons.rounded.Add
 import com.example.ui.theme.LocalReducedMotion
@@ -263,7 +271,8 @@ fun AiAssistantSheet(
     customModels: List<String> = emptyList(),
     useManualOverride: Boolean = false,
     onAddCustomModel: (String) -> Unit = {},
-    onUseAdminDefaultModel: () -> Unit = {}
+    onUseAdminDefaultModel: () -> Unit = {},
+    snapshot: AiDriverSnapshot? = null
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -646,19 +655,25 @@ fun AiAssistantSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 300.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .heightIn(min = 160.dp, max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (messages.isEmpty()) {
+                    if (snapshot != null) {
+                        item {
+                            AiSnapshotHeaderCard(snapshot = snapshot)
+                        }
+                    }
                     item {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, c.cardBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Ask about today's attendance, overdue fees, WhatsApp reminders, profit, fuel savings, or route tips — by typing or tapping the mic.",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Ask about your profile, recent fee & expense transactions, overdue students, attendance, WhatsApp reminders, or route tips — by typing or tapping the mic.",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp)
                             )
@@ -672,37 +687,51 @@ fun AiAssistantSheet(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(
-                                topStart = 18.dp,
-                                topEnd = 18.dp,
-                                bottomStart = if (msg.isUser) 18.dp else 4.dp,
-                                bottomEnd = if (msg.isUser) 4.dp else 18.dp
+                                topStart = 20.dp,
+                                topEnd = 20.dp,
+                                bottomStart = if (msg.isUser) 20.dp else 6.dp,
+                                bottomEnd = if (msg.isUser) 6.dp else 20.dp
                             ),
-                            color = if (msg.isUser) c.accent else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth(0.92f)
+                            color = if (msg.isUser) c.accent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
+                            border = if (msg.isUser) null else BorderStroke(1.dp, c.cardBorder),
+                            modifier = Modifier.fillMaxWidth(if (msg.isUser) 0.86f else 0.96f)
                         ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = msg.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (msg.isUser) c.onAccent else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (!msg.isUser) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (msg.isUser) {
+                                    Text(
+                                        text = msg.text,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = c.onAccent
+                                    )
+                                } else {
+                                    FormattedAiMessage(rawText = msg.text)
+                                    HorizontalDivider(
+                                        thickness = 0.7.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                    )
+                                    val plainText = remember(msg.text) { stripMarkdownForPlainText(msg.text) }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         IconButton(
                                             onClick = {
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                cm?.setPrimaryClip(ClipData.newPlainText("AutoSaathi AI", msg.text))
+                                                cm?.setPrimaryClip(ClipData.newPlainText("AutoSaathi AI", plainText))
                                                 Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                                             },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(18.dp))
                                         }
                                         IconButton(
                                             onClick = {
-                                                tts.speak(msg.text, TextToSpeech.QUEUE_FLUSH, null, msg.id)
+                                                tts.speak(plainText, TextToSpeech.QUEUE_FLUSH, null, msg.id)
                                             },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Read aloud", modifier = Modifier.size(18.dp))
                                         }
@@ -710,13 +739,13 @@ fun AiAssistantSheet(
                                             onClick = {
                                                 val share = Intent(Intent.ACTION_SEND).apply {
                                                     type = "text/plain"
-                                                    putExtra(Intent.EXTRA_TEXT, msg.text)
+                                                    putExtra(Intent.EXTRA_TEXT, plainText)
                                                 }
                                                 runCatching {
                                                     context.startActivity(Intent.createChooser(share, "Share"))
                                                 }
                                             },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(Icons.Rounded.Share, contentDescription = "Share", modifier = Modifier.size(18.dp))
                                         }
@@ -728,13 +757,23 @@ fun AiAssistantSheet(
                 }
                 if (busy) {
                     item {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(6.dp)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, c.cardBorder)
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = c.accent)
-                            Text("Thinking...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = c.accent)
+                                Text(
+                                    text = "Analyzing driver data & transactions...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -813,3 +852,362 @@ fun AiAssistantSheet(
         }
     }
 }
+
+@Composable
+internal fun AiSnapshotHeaderCard(snapshot: AiDriverSnapshot) {
+    val c = LocalSchoolAutoColors.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = snapshot.driverName.ifBlank { "Driver Account" },
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            snapshot.vehicleNo.takeIf { it.isNotBlank() },
+                            "${snapshot.activeStudents} students",
+                            "${snapshot.recentTransactionsCount} txns"
+                        ).joinToString(" • "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = snapshot.planName,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        maxLines = 1
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AiMiniStatPill("Collected", MoneyAndDates.formatPaise(snapshot.monthCollectedPaise), c.green, c.greenBg, Modifier.weight(1f))
+                AiMiniStatPill("Pending", MoneyAndDates.formatPaise(snapshot.monthPendingPaise), c.red, c.redBg, Modifier.weight(1f))
+                AiMiniStatPill("Profit", MoneyAndDates.formatPaise(snapshot.monthProfitPaise), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiMiniStatPill(
+    label: String,
+    value: String,
+    textColor: Color,
+    bgColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private sealed interface AiBlock {
+    data class Heading(val level: Int, val text: String) : AiBlock
+    data class KeyValue(val label: String, val value: String) : AiBlock
+    data class Bullet(val text: String) : AiBlock
+    data class Numbered(val number: String, val text: String) : AiBlock
+    data class Callout(val text: String) : AiBlock
+    data object Divider : AiBlock
+    data class Paragraph(val text: String) : AiBlock
+}
+
+private fun parseAiMarkdown(raw: String): List<AiBlock> {
+    val lines = raw.replace("\r\n", "\n").lines()
+    val blocks = mutableListOf<AiBlock>()
+    val numberedRegex = Regex("""^(\d+)[.)]\s+(.*)$""")
+    val bulletKvRegex = Regex("""^(?:[-*•]\s+)?\*\*([^*]+?):\*\*\s*(.+)$""")
+    val bulletKvAltRegex = Regex("""^(?:[-*•]\s+)?\*\*([^*]+?)\*\*:\s*(.+)$""")
+
+    for (rawLine in lines) {
+        val line = rawLine.trim()
+        if (line.isEmpty()) continue
+
+        when {
+            line.startsWith("### ") -> blocks.add(AiBlock.Heading(3, line.removePrefix("### ").trim()))
+            line.startsWith("## ") -> blocks.add(AiBlock.Heading(2, line.removePrefix("## ").trim()))
+            line.startsWith("# ") -> blocks.add(AiBlock.Heading(1, line.removePrefix("# ").trim()))
+            line == "---" || line == "***" || line == "___" -> blocks.add(AiBlock.Divider)
+            line.startsWith("> ") -> blocks.add(AiBlock.Callout(line.removePrefix("> ").trim()))
+            bulletKvRegex.matches(line) -> {
+                val m = bulletKvRegex.matchEntire(line)!!
+                blocks.add(AiBlock.KeyValue(m.groupValues[1].trim(), m.groupValues[2].trim()))
+            }
+            bulletKvAltRegex.matches(line) -> {
+                val m = bulletKvAltRegex.matchEntire(line)!!
+                blocks.add(AiBlock.KeyValue(m.groupValues[1].trim(), m.groupValues[2].trim()))
+            }
+            line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") -> {
+                blocks.add(AiBlock.Bullet(line.drop(2).trim()))
+            }
+            numberedRegex.matches(line) -> {
+                val m = numberedRegex.matchEntire(line)!!
+                blocks.add(AiBlock.Numbered(m.groupValues[1], m.groupValues[2].trim()))
+            }
+            else -> blocks.add(AiBlock.Paragraph(line))
+        }
+    }
+    return blocks
+}
+
+private fun formatInlineMarkdown(
+    text: String,
+    baseColor: Color,
+    accentColor: Color
+): AnnotatedString = buildAnnotatedString {
+    var i = 0
+    while (i < text.length) {
+        when {
+            text.startsWith("**", i) -> {
+                val end = text.indexOf("**", i + 2)
+                if (end > i + 2) {
+                    val inner = text.substring(i + 2, end)
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = baseColor)) {
+                        append(inner)
+                    }
+                    i = end + 2
+                } else {
+                    append(text[i])
+                    i++
+                }
+            }
+            text[i] == '`' -> {
+                val end = text.indexOf('`', i + 1)
+                if (end > i + 1) {
+                    val inner = text.substring(i + 1, end)
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = accentColor)) {
+                        append(inner)
+                    }
+                    i = end + 1
+                } else {
+                    append(text[i])
+                    i++
+                }
+            }
+            else -> {
+                append(text[i])
+                i++
+            }
+        }
+    }
+}
+
+internal fun stripMarkdownForPlainText(raw: String): String {
+    return raw
+        .replace(Regex("""^#{1,3}\s+""", RegexOption.MULTILINE), "")
+        .replace(Regex("""^>\s+""", RegexOption.MULTILINE), "")
+        .replace(Regex("""^---$""", RegexOption.MULTILINE), "")
+        .replace("**", "")
+        .replace("`", "")
+        .trim()
+}
+
+@Composable
+internal fun FormattedAiMessage(rawText: String) {
+    val c = LocalSchoolAutoColors.current
+    val blocks = remember(rawText) { parseAiMarkdown(rawText) }
+    val bodyColor = MaterialTheme.colorScheme.onSurface
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        blocks.forEach { block ->
+            when (block) {
+                is AiBlock.Heading -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = if (block.level <= 2) 4.dp else 2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height(if (block.level <= 2) 20.dp else 16.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(c.accent)
+                        )
+                        Text(
+                            text = formatInlineMarkdown(block.text, bodyColor, primaryColor),
+                            style = if (block.level <= 2) {
+                                MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            } else {
+                                MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            },
+                            color = bodyColor
+                        )
+                    }
+                }
+                is AiBlock.KeyValue -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        border = BorderStroke(0.8.dp, c.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(
+                                text = block.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(0.45f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = formatInlineMarkdown(block.value, bodyColor, primaryColor),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                color = bodyColor,
+                                modifier = Modifier.weight(0.55f)
+                            )
+                        }
+                    }
+                }
+                is AiBlock.Bullet -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 7.dp)
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(c.accent)
+                        )
+                        Text(
+                            text = formatInlineMarkdown(block.text, bodyColor, primaryColor),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = bodyColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                is AiBlock.Numbered -> {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = c.accent,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(22.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = block.number,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = c.onAccent
+                                )
+                            }
+                        }
+                        Text(
+                            text = formatInlineMarkdown(block.text, bodyColor, primaryColor),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = bodyColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                is AiBlock.Callout -> {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(16.dp)
+                            )
+                            Text(
+                                text = formatInlineMarkdown(block.text, MaterialTheme.colorScheme.onPrimaryContainer, primaryColor),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                AiBlock.Divider -> {
+                    HorizontalDivider(
+                        thickness = 0.8.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+                }
+                is AiBlock.Paragraph -> {
+                    Text(
+                        text = formatInlineMarkdown(block.text, bodyColor, primaryColor),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = bodyColor
+                    )
+                }
+            }
+        }
+    }
+}
+

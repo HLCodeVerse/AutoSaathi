@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,28 +18,43 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,8 +66,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -62,13 +82,14 @@ import com.example.domain.SyncStatusState
 import com.example.ui.components.AutoSaathiCard
 import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.StaggeredReveal
-import com.example.ui.components.SyncStatusBanner
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalStrings
 
 @Composable
 fun MoreScreen(
     driver: DriverEntity?,
+    driverEmail: String? = null,
+    hasPin: Boolean = false,
     syncStatus: SyncStatusState,
     subscriptionEval: SubscriptionEvaluation,
     updateState: UpdateUiState,
@@ -84,11 +105,23 @@ fun MoreScreen(
     onOpenSubscription: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRouteMap: () -> Unit = {},
-    onReplayWalkthrough: () -> Unit = {}
+    onReplayWalkthrough: () -> Unit = {},
+    onVerifyPin: (String) -> Boolean = { true },
+    onSetPin: (String?) -> Unit = {},
+    onChangePassword: (String, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(false, "Unavailable") },
+    onLogout: () -> Unit = {},
+    aiMenuEnabled: Boolean = true,
+    aiChatsCount: Int = 0,
+    onToggleAiMenu: (Boolean) -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
+    onOpenSyncSheet: () -> Unit = onSyncNow
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
     var showEditProfile by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -100,10 +133,10 @@ fun MoreScreen(
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Compact Driver Header
+            // Driver Header Card
             item {
                 StaggeredReveal(index = 0) {
                     AutoSaathiCard(
@@ -144,12 +177,12 @@ fun MoreScreen(
                                 val meta = listOfNotNull(
                                     driver?.vehicleNo?.takeIf { it.isNotBlank() },
                                     driver?.phone?.takeIf { it.isNotBlank() }
-                                ).joinToString(" • ")
+                                ).joinToString(" • ").ifBlank { driverEmail.orEmpty() }
                                 if (meta.isNotBlank()) {
                                     Text(
                                         text = meta,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = c.onAccent.copy(alpha = 0.82f),
+                                        color = c.onAccent.copy(alpha = 0.85f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -161,15 +194,77 @@ fun MoreScreen(
                 }
             }
 
+            // Dedicated Activatable AI Assistant Menu Section
             item {
-                SyncStatusBanner(syncState = syncStatus, onSyncNow = onSyncNow, showOnlyOnFailure = true)
+                StaggeredReveal(index = 1) {
+                    GroupedSection(title = "AI Assistant") {
+                        Surface(
+                            onClick = {
+                                if (!aiMenuEnabled) onToggleAiMenu(true)
+                                onOpenAiAssistant()
+                            },
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("more_ai_menu_row")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(72.dp)
+                                    .padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (aiMenuEnabled) c.accent else MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "AI Assistant",
+                                        tint = if (aiMenuEnabled) c.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "AutoSaathi AI",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = when {
+                                            !aiMenuEnabled -> "Tap switch to activate full-screen AI"
+                                            aiChatsCount > 0 -> "Full screen • $aiChatsCount saved chat(s)"
+                                            else -> "Full screen chat & history ready"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Switch(
+                                    checked = aiMenuEnabled,
+                                    onCheckedChange = onToggleAiMenu,
+                                    modifier = Modifier.testTag("more_ai_activate_switch")
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall) {
                 item {
                     val label = when (updateState) {
-                        is UpdateUiState.Available -> "v${updateState.info.versionName}"
-                        is UpdateUiState.ReadyToInstall -> "v${updateState.info.versionName}"
+                        is UpdateUiState.Available -> "v${updateState.info.versionName} Available"
+                        is UpdateUiState.ReadyToInstall -> "Install v${updateState.info.versionName}"
                         else -> ""
                     }
                     AutoSaathiCard(
@@ -190,12 +285,13 @@ fun MoreScreen(
                 }
             }
 
-            // Group 1: Account (Profile, Subscription)
+            // Group 1: Account
             item {
                 StaggeredReveal(index = 1) {
                     GroupedSection(title = s.groupAccount) {
                         GroupRowItem(
                             title = s.profileTitle,
+                            subtitle = driverEmail?.takeIf { it.isNotBlank() },
                             icon = Icons.Rounded.Person,
                             tint = c.onAccent,
                             tintBg = c.accent,
@@ -204,7 +300,8 @@ fun MoreScreen(
                         SectionDivider()
                         GroupRowItem(
                             title = s.subscription,
-                            subtitle = if (subscriptionEval.isReadOnly) s.statusPending else s.planDaysLeftFmt.format(subscriptionEval.daysRemaining.coerceAtLeast(0)),
+                            subtitle = if (subscriptionEval.isReadOnly) s.statusPending
+                            else s.planDaysLeftFmt.format(subscriptionEval.daysRemaining.coerceAtLeast(0)),
                             icon = Icons.Rounded.WorkspacePremium,
                             tint = c.amber,
                             tintBg = c.amberBg,
@@ -215,7 +312,7 @@ fun MoreScreen(
                 }
             }
 
-            // Group 2: Tools (Templates, Reports, Expenses, Schools, Reminders, Conflicts)
+            // Group 2: Tools
             item {
                 StaggeredReveal(index = 2) {
                     GroupedSection(title = s.groupTools) {
@@ -281,40 +378,118 @@ fun MoreScreen(
                 }
             }
 
-            // Group 3: Preferences (Backup, Language, Theme)
+            // Group 3: App Preferences (explicit Settings option!)
             item {
                 StaggeredReveal(index = 3) {
                     GroupedSection(title = s.groupPreferences) {
                         GroupRowItem(
-                            title = s.backupRestore,
-                            icon = Icons.Rounded.Backup,
-                            tint = c.blue,
-                            tintBg = c.blueBg,
-                            onClick = onOpenSettings
+                            title = "Settings",
+                            subtitle = "Language, theme, billing & backup",
+                            icon = Icons.Rounded.Settings,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tintBg = MaterialTheme.colorScheme.primaryContainer,
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("more_settings_row")
                         )
                         SectionDivider()
+                        val syncSubtitle = when {
+                            syncStatus.isSyncing -> "Syncing now…"
+                            !syncStatus.isOnline -> "Offline • saved safely on phone"
+                            syncStatus.pendingCount > 0 -> "${syncStatus.pendingCount} pending change(s)"
+                            syncStatus.lastError != null -> "Saved locally • tap for status"
+                            else -> "Synced & backed up"
+                        }
+                        val syncIcon = when {
+                            !syncStatus.isOnline -> Icons.Rounded.CloudOff
+                            syncStatus.pendingCount > 0 || syncStatus.lastError != null -> Icons.Rounded.CloudQueue
+                            else -> Icons.Rounded.CloudDone
+                        }
+                        val syncTint = when {
+                            !syncStatus.isOnline -> MaterialTheme.colorScheme.onSurfaceVariant
+                            syncStatus.pendingCount > 0 || syncStatus.lastError != null -> c.amber
+                            else -> c.green
+                        }
+                        val syncBg = when {
+                            !syncStatus.isOnline -> MaterialTheme.colorScheme.surfaceVariant
+                            syncStatus.pendingCount > 0 || syncStatus.lastError != null -> c.amberBg
+                            else -> c.greenBg
+                        }
                         GroupRowItem(
-                            title = s.language,
-                            icon = Icons.Rounded.Language,
-                            tint = c.green,
-                            tintBg = c.greenBg,
-                            onClick = onOpenSettings
-                        )
-                        SectionDivider()
-                        GroupRowItem(
-                            title = s.theme,
-                            icon = Icons.Rounded.Palette,
-                            tint = c.amber,
-                            tintBg = c.amberBg,
-                            onClick = onOpenSettings
+                            title = "Cloud Sync",
+                            subtitle = syncSubtitle,
+                            icon = syncIcon,
+                            tint = syncTint,
+                            tintBg = syncBg,
+                            onClick = onOpenSyncSheet,
+                            modifier = Modifier.testTag("more_sync_status_row")
                         )
                         SectionDivider()
                         GroupRowItem(
                             title = s.replayWalkthrough,
                             icon = Icons.Rounded.Explore,
-                            tint = c.onAccent,
-                            tintBg = c.accent,
+                            tint = c.blue,
+                            tintBg = c.blueBg,
                             onClick = onReplayWalkthrough
+                        )
+                    }
+                }
+            }
+
+            // Group 4: Security (Change PIN, Change Password)
+            item {
+                StaggeredReveal(index = 3) {
+                    GroupedSection(title = "Security") {
+                        GroupRowItem(
+                            title = if (hasPin) "Change PIN Lock" else "Set PIN Lock",
+                            subtitle = if (hasPin) "4-digit PIN is active" else "Protect app with a 4-digit PIN",
+                            icon = Icons.Rounded.Pin,
+                            tint = c.green,
+                            tintBg = c.greenBg,
+                            onClick = { showPinDialog = true },
+                            modifier = Modifier.testTag("more_change_pin_row")
+                        )
+                        SectionDivider()
+                        GroupRowItem(
+                            title = "Change Password",
+                            subtitle = "Update your account login password",
+                            icon = Icons.Rounded.LockReset,
+                            tint = c.amber,
+                            tintBg = c.amberBg,
+                            onClick = { showPasswordDialog = true },
+                            modifier = Modifier.testTag("more_change_password_row")
+                        )
+                    }
+                }
+            }
+
+            // Logout Action Button
+            item {
+                Surface(
+                    onClick = { showLogoutDialog = true },
+                    shape = RoundedCornerShape(20.dp),
+                    color = c.redBg,
+                    border = BorderStroke(1.dp, c.red.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .testTag("more_logout_button")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = "Logout",
+                            tint = c.red,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            text = "Logout",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = c.red
                         )
                     }
                 }
@@ -334,6 +509,258 @@ fun MoreScreen(
             onSave = onSaveProfile
         )
     }
+
+    if (showPinDialog) {
+        ChangePinDialog(
+            hasExistingPin = hasPin,
+            onVerifyCurrent = onVerifyPin,
+            onSaveNewPin = { newPin ->
+                onSetPin(newPin)
+                showPinDialog = false
+            },
+            onDisablePin = {
+                onSetPin(null)
+                showPinDialog = false
+            },
+            onDismiss = { showPinDialog = false }
+        )
+    }
+
+    if (showPasswordDialog) {
+        ChangePasswordDialog(
+            onSubmit = onChangePassword,
+            onDismiss = { showPasswordDialog = false }
+        )
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("Logout of AutoSaathi?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    if (syncStatus.pendingCount > 0) {
+                        "You have ${syncStatus.pendingCount} unsynced change(s) on this phone. Your local data will stay safe on this device when you sign out."
+                    } else {
+                        "You will need your email and password to sign back in."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLogoutDialog = false
+                        onLogout()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = c.red,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("Logout")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChangePinDialog(
+    hasExistingPin: Boolean,
+    onVerifyCurrent: (String) -> Boolean,
+    onSaveNewPin: (String) -> Unit,
+    onDisablePin: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalSchoolAutoColors.current
+    var currentPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (hasExistingPin) "Change 4-Digit PIN" else "Set 4-Digit PIN",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hasExistingPin) {
+                    OutlinedTextField(
+                        value = currentPin,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) { currentPin = it; error = null } },
+                        label = { Text("Current PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                OutlinedTextField(
+                    value = newPin,
+                    onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) { newPin = it; error = null } },
+                    label = { Text("New 4-digit PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPin,
+                    onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) { confirmPin = it; error = null } },
+                    label = { Text("Confirm New PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!error.isNullOrBlank()) {
+                    Text(
+                        text = error.orEmpty(),
+                        color = c.red,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                if (hasExistingPin) {
+                    TextButton(
+                        onClick = {
+                            if (currentPin.length != 4 || !onVerifyCurrent(currentPin)) {
+                                error = "Enter your current PIN to disable PIN lock"
+                            } else {
+                                onDisablePin()
+                            }
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = c.red)
+                    ) {
+                        Text("Disable PIN Lock")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    when {
+                        hasExistingPin && (currentPin.length != 4 || !onVerifyCurrent(currentPin)) ->
+                            error = "Current PIN is incorrect"
+                        newPin.length != 4 ->
+                            error = "New PIN must be 4 digits"
+                        newPin != confirmPin ->
+                            error = "PINs do not match"
+                        else -> onSaveNewPin(newPin)
+                    }
+                }
+            ) {
+                Text("Save PIN")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    onSubmit: (String, (Boolean, String) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalSchoolAutoColors.current
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var showPass by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Change Password", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Enter a new password (at least 6 characters) for your AutoSaathi account.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it; error = null },
+                    label = { Text("New Password") },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPass = !showPass }) {
+                            Icon(
+                                if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Toggle password"
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it; error = null },
+                    label = { Text("Confirm Password") },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!error.isNullOrBlank()) {
+                    Text(
+                        text = error.orEmpty(),
+                        color = c.red,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                onClick = {
+                    when {
+                        newPassword.length < 6 -> error = "Password must be at least 6 characters"
+                        newPassword != confirmPassword -> error = "Passwords do not match"
+                        else -> {
+                            busy = true
+                            error = null
+                            onSubmit(newPassword) { ok, msg ->
+                                busy = false
+                                if (ok) onDismiss() else error = msg
+                            }
+                        }
+                    }
+                }
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                } else {
+                    Text("Update")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable
@@ -373,13 +800,14 @@ private fun GroupRowItem(
     tintBg: Color,
     subtitle: String? = null,
     badgeCount: Int = 0,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val c = LocalSchoolAutoColors.current
     Surface(
         onClick = onClick,
         color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier

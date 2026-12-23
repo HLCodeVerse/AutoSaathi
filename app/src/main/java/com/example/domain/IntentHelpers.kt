@@ -119,25 +119,37 @@ object IntentHelpers {
         message: String,
         pngFile: File
     ): Boolean = runCatching {
+        if (!pngFile.exists() || pngFile.length() == 0L) {
+            Toast.makeText(context, "QR image could not be created", Toast.LENGTH_SHORT).show()
+            return@runCatching false
+        }
         val uri = androidx.core.content.FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             pngFile
         )
+        val clip = android.content.ClipData.newRawUri("Payment QR", uri)
         val number91 = MoneyAndDates.toWhatsApp91(phoneRaw)
         val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
         for (pkg in packages) {
+            runCatching {
+                context.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
             val waIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 setPackage(pkg)
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_TEXT, message)
+                clipData = clip
                 if (!number91.isNullOrBlank()) {
                     putExtra("jid", "$number91@s.whatsapp.net")
                 }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val started = runCatching { context.startActivity(waIntent); true }.getOrDefault(false)
+            val started = runCatching {
+                context.startActivity(waIntent)
+                true
+            }.getOrDefault(false)
             if (started) return@runCatching true
         }
         // Fallback: system share chooser with QR image & message
@@ -145,15 +157,17 @@ object IntentHelpers {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, message)
+            clipData = clip
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(shareIntent, "Send Payment QR").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)
         true
-    }.getOrElse {
-        Toast.makeText(context, "Could not share QR image", Toast.LENGTH_SHORT).show()
+    }.getOrElse { err ->
+        Toast.makeText(context, "Could not share QR: ${err.localizedMessage ?: "unknown error"}", Toast.LENGTH_LONG).show()
         false
     }
 
