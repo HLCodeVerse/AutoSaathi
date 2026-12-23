@@ -88,6 +88,8 @@ import com.example.ui.components.AnimatedMoneyText
 import com.example.ui.components.AutoSaathiCard
 import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.CheckmarkConfettiOverlay
+import com.example.ui.components.CurvedHeroWaveHeader
+import com.example.ui.components.HeroPillButton
 import com.example.ui.components.PercentPill
 import com.example.ui.components.StaggeredReveal
 import com.example.ui.components.StatusPill
@@ -148,16 +150,34 @@ fun FeesScreen(
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                SubscriptionReadOnlyBanner(eval = subscriptionEval, onOpenSubscription = onOpenSubscription)
-            }
+        Column(modifier = Modifier.fillMaxSize()) {
+            CurvedHeroWaveHeader(
+                brandName = customAppName.trim().ifBlank { "AutoSaathi" },
+                tagline = "Monthly Fee Ledger & Receipts",
+                screenTitle = s.navFees,
+                screenSubtitle = "$monthLabel • $collectionPercent% collected",
+                screenIcon = Icons.Rounded.AccountBalanceWallet,
+                extraBottomPadding = 28.dp,
+                trailingActions = {
+                    HeroPillButton(
+                        text = "Remind",
+                        icon = Icons.Rounded.NotificationsActive,
+                        onClick = onOpenReminders
+                    )
+                }
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    SubscriptionReadOnlyBanner(eval = subscriptionEval, onOpenSubscription = onOpenSubscription)
+                }
 
             // Month Selector
             item {
@@ -527,6 +547,7 @@ fun FeesScreen(
                         }
                     }
                 }
+            }
             }
         }
 

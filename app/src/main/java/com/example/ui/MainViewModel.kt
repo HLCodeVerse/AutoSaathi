@@ -350,8 +350,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SyncStatusState())
 
     val subscriptionEval: StateFlow<SubscriptionEvaluation> = combine(
-        subscription, planConfig, prefs
-    ) { sub, cfg, p ->
+        subscription, planConfig, prefs, subscriptionPayments
+    ) { sub, cfg, p, pays ->
+        val hasApproved = pays.any { it.status.equals("approved", ignoreCase = true) }
         SubscriptionGuard.evaluate(
             trialEndsAtMs = sub?.trialEndsAtMs,
             paidUntilMs = sub?.paidUntilMs,
@@ -362,7 +363,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             currentDeviceTimeMs = System.currentTimeMillis(),
             currentElapsedRealtimeMs = SystemClock.elapsedRealtime(),
             lastOnlineCheckMs = p.lastOnlineCheckMs,
-            isNewLocalAccount = p.driverId != null && sub == null
+            isNewLocalAccount = p.driverId != null && sub == null,
+            hasApprovedPayment = hasApproved
         )
     }.stateIn(
         viewModelScope,
@@ -371,11 +373,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val planEntitlements: StateFlow<PlanEntitlements> = combine(
-        subscriptionEval, prefs
-    ) { subEval, p ->
+        subscriptionEval, prefs, subscriptionPayments
+    ) { subEval, p, pays ->
+        val latestApprovedCode = pays
+            .filter { it.status.equals("approved", ignoreCase = true) }
+            .maxByOrNull { it.reviewedAtMs ?: it.submittedAtMs }
+            ?.planCode
+            ?.takeIf { it.isNotBlank() }
+        val resolvedCode = when {
+            p.activePlanCode.isNotBlank() && !p.activePlanCode.equals("trial", ignoreCase = true) -> p.activePlanCode
+            latestApprovedCode != null -> latestApprovedCode
+            else -> p.activePlanCode
+        }
         PlanFeatureGate.resolve(
             subscriptionEval = subEval,
-            activePlanCode = p.activePlanCode,
+            activePlanCode = resolvedCode,
             plans = p.subscriptionPlans
         )
     }.stateIn(

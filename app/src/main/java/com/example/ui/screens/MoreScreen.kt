@@ -88,6 +88,7 @@ import com.example.data.remote.UpdateUiState
 import com.example.domain.SubscriptionEvaluation
 import com.example.domain.SyncStatusState
 import com.example.ui.components.AutoSaathiCard
+import com.example.ui.components.CurvedHeroWaveHeader
 import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.StaggeredReveal
 import com.example.ui.theme.LocalSchoolAutoColors
@@ -151,34 +152,45 @@ fun MoreScreen(
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Driver Header Card
-            item {
-                StaggeredReveal(index = 0) {
-                    AutoSaathiCard(
-                        onClick = { showEditProfile = true },
-                        containerColor = c.accent,
-                        cornerRadius = 24.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        Column(modifier = Modifier.fillMaxSize()) {
+            CurvedHeroWaveHeader(
+                brandName = customAppName.trim().ifBlank { "AutoSaathi" },
+                tagline = "Profile, Tools & Membership",
+                screenTitle = s.navMore,
+                screenSubtitle = "Manage account, backup & settings",
+                screenIcon = Icons.Rounded.Settings,
+                extraBottomPadding = 28.dp
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Driver Header Card
+                item {
+                    StaggeredReveal(index = 0) {
+                        AutoSaathiCard(
+                            onClick = { showEditProfile = true },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            cornerRadius = 24.dp,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
                             Box(
                                 modifier = Modifier
                                     .size(58.dp)
                                     .clip(CircleShape)
-                                    .background(c.onAccent.copy(alpha = 0.14f)),
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Image(
@@ -194,7 +206,7 @@ fun MoreScreen(
                                 Text(
                                     text = if (hasCustom) cleanCustom else (driver?.name?.ifBlank { s.appName } ?: s.appName),
                                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = c.onAccent,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -208,13 +220,17 @@ fun MoreScreen(
                                     Text(
                                         text = meta,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = c.onAccent.copy(alpha = 0.85f),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = s.edit, tint = c.onAccent)
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = s.edit,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -668,6 +684,7 @@ fun MoreScreen(
             }
 
             item { Spacer(Modifier.height(8.dp)) }
+            }
         }
     }
 

@@ -202,7 +202,25 @@ data class RemotePlanConfig(
     @SerialName("trial_days") val trialDays: Int = 3,
     @SerialName("grace_days") val graceDays: Int = 3,
     @SerialName("owner_upi_id") val ownerUpiId: String = "",
-    @SerialName("owner_name") val ownerName: String = "AutoSaathi"
+    @SerialName("owner_name") val ownerName: String = "AutoSaathi",
+    @SerialName("owner_email") val ownerEmail: String = "",
+    @SerialName("owner_phone") val ownerPhone: String = "",
+    @SerialName("support_whatsapp") val supportWhatsapp: String = "",
+    @SerialName("support_hours") val supportHours: String = "",
+    @SerialName("payment_instructions") val paymentInstructions: String = "",
+    @SerialName("upi_qr_note") val upiQrNote: String = "AutoSaathi Subscription",
+    @SerialName("gst_percent") val gstPercent: Double = 0.0,
+    @SerialName("bank_account_name") val bankAccountName: String = "",
+    @SerialName("bank_account_no") val bankAccountNo: String = "",
+    @SerialName("bank_ifsc") val bankIfsc: String = "",
+    @SerialName("announcement_text") val announcementText: String = "",
+    @SerialName("announcement_active") val announcementActive: Boolean = false,
+    @SerialName("min_app_version_code") val minAppVersionCode: Int = 1,
+    @SerialName("maintenance_mode") val maintenanceMode: Boolean = false,
+    @SerialName("maintenance_message") val maintenanceMessage: String = "",
+    @SerialName("privacy_policy_url") val privacyPolicyUrl: String = "",
+    @SerialName("terms_url") val termsUrl: String = "",
+    @SerialName("referral_bonus_days") val referralBonusDays: Int = 0
 )
 
 @Serializable
@@ -323,7 +341,33 @@ fun RemoteMessageLog.toEntity() = MessageLogEntity(id, driverId, studentId, type
 fun MessageTemplateEntity.toRemote() = RemoteTemplate(id, driverId, type, language, body, createdAt, updatedAt, deletedAt, version)
 fun RemoteTemplate.toEntity() = MessageTemplateEntity(id, driverId, type, language, body, createdAt, updatedAt, deletedAt, version)
 
-fun RemotePlanConfig.toEntity() = PlanConfigEntity(id, monthlyPricePaise, trialDays, graceDays, ownerUpiId, ownerName, System.currentTimeMillis())
+fun RemotePlanConfig.toEntity() = PlanConfigEntity(
+    id = id,
+    monthlyPricePaise = monthlyPricePaise,
+    trialDays = trialDays,
+    graceDays = graceDays,
+    ownerUpiId = ownerUpiId.trim(),
+    ownerName = ownerName.trim().ifBlank { "AutoSaathi" },
+    ownerEmail = ownerEmail.trim(),
+    ownerPhone = ownerPhone.trim(),
+    supportWhatsapp = supportWhatsapp.trim(),
+    supportHours = supportHours.trim(),
+    paymentInstructions = paymentInstructions.trim(),
+    upiQrNote = upiQrNote.trim().ifBlank { "AutoSaathi Subscription" },
+    gstPercent = gstPercent.coerceAtLeast(0.0),
+    bankAccountName = bankAccountName.trim(),
+    bankAccountNo = bankAccountNo.trim(),
+    bankIfsc = bankIfsc.trim().uppercase(),
+    announcementText = announcementText.trim(),
+    announcementActive = announcementActive,
+    minAppVersionCode = minAppVersionCode.coerceAtLeast(1),
+    maintenanceMode = maintenanceMode,
+    maintenanceMessage = maintenanceMessage.trim(),
+    privacyPolicyUrl = privacyPolicyUrl.trim(),
+    termsUrl = termsUrl.trim(),
+    referralBonusDays = referralBonusDays.coerceAtLeast(0),
+    updatedAt = System.currentTimeMillis()
+)
 fun RemoteSubscription.toEntity() = SubscriptionEntity(driverId, parseIsoToMs(trialEndsAt), parseIsoToMs(paidUntil), isBlocked, System.currentTimeMillis())
 fun RemoteSubscriptionPlan.toConfig() = com.example.data.local.SubscriptionPlanConfig(
     code = code,

@@ -103,7 +103,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import android.widget.Toast
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -236,13 +241,16 @@ fun SubscriptionScreen(
     }
 
     val hasOwnerUpi = planConfig.ownerUpiId.isNotBlank()
-    val upiUri = remember(planConfig, totalPaise, selectedPlan?.name) {
+    val qrPaymentNote = remember(planConfig.upiQrNote, selectedPlan?.name) {
+        planConfig.upiQrNote.ifBlank { "AutoSaathi ${selectedPlan?.name.orEmpty()}".trim() }
+    }
+    val upiUri = remember(planConfig.ownerUpiId, planConfig.ownerName, totalPaise, qrPaymentNote, selectedPlan) {
         if (hasOwnerUpi && selectedPlan != null && totalPaise > 0L) {
             UpiQrGenerator.buildUpiUri(
                 planConfig.ownerUpiId,
                 planConfig.ownerName,
                 totalPaise,
-                "AutoSaathi ${selectedPlan.name}"
+                qrPaymentNote
             )
         } else ""
     }
@@ -317,6 +325,32 @@ fun SubscriptionScreen(
                     if (isLockedMode && onLogout != null) {
                         IconButton(onClick = onLogout, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Rounded.Logout, contentDescription = s.logout)
+                        }
+                    }
+                }
+            }
+
+            // Live DB-driven announcement banner (shown when enabled by owner in database)
+            if (planConfig.announcementActive && planConfig.announcementText.isNotBlank()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = c.blueBg,
+                        border = BorderStroke(1.dp, c.blue.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.Campaign, contentDescription = null, tint = c.blue, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = planConfig.announcementText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.blue,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -892,11 +926,25 @@ fun SubscriptionScreen(
                                                 planConfig.ownerUpiId,
                                                 planConfig.ownerName,
                                                 totalPaise,
-                                                "AutoSaathi ${selectedPlan.name}"
+                                                qrPaymentNote
                                             )
                                         },
                                         modifier = Modifier.testTag("checkout_pay_upi_button")
                                     )
+                                }
+                                if (planConfig.paymentInstructions.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = planConfig.paymentInstructions,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -910,6 +958,77 @@ fun SubscriptionScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(14.dp)
                             )
+                        }
+                    }
+                }
+                if (planConfig.bankAccountNo.isNotBlank()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, c.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    Text(
+                                        "Or Pay via Bank Transfer",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                                if (planConfig.bankAccountName.isNotBlank()) {
+                                    SummaryLine("Account Holder", planConfig.bankAccountName)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Account Number", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(planConfig.bankAccountNo, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(planConfig.bankAccountNo))
+                                            Toast.makeText(context, "Account number copied", Toast.LENGTH_SHORT).show()
+                                            SoundEffectsManager.playTap(soundOn)
+                                        },
+                                        modifier = Modifier.size(48.dp).testTag("copy_bank_account_button")
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy account number", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                if (planConfig.bankIfsc.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("IFSC Code", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(planConfig.bankIfsc, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(planConfig.bankIfsc))
+                                                Toast.makeText(context, "IFSC code copied", Toast.LENGTH_SHORT).show()
+                                                SoundEffectsManager.playTap(soundOn)
+                                            },
+                                            modifier = Modifier.size(48.dp).testTag("copy_bank_ifsc_button")
+                                        ) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy IFSC code", tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1166,6 +1285,99 @@ fun SubscriptionScreen(
                                 }
                             }
                             StatusPill(label, icon, col, bg)
+                        }
+                    }
+                }
+            }
+            val hasOwnerContact = planConfig.ownerPhone.isNotBlank() ||
+                planConfig.supportWhatsapp.isNotBlank() ||
+                planConfig.ownerEmail.isNotBlank()
+            if (hasOwnerContact) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Need Help with Payment?",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = buildString {
+                                        append("Contact ${planConfig.ownerName.ifBlank { "AutoSaathi Owner" }}")
+                                        if (planConfig.supportHours.isNotBlank()) append(" • ${planConfig.supportHours}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (planConfig.ownerPhone.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            SoundEffectsManager.playTap(soundOn)
+                                            IntentHelpers.openDialer(context, planConfig.ownerPhone)
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("owner_call_support_button"),
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Call", maxLines = 1)
+                                    }
+                                }
+                                if (planConfig.supportWhatsapp.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            SoundEffectsManager.playTap(soundOn)
+                                            IntentHelpers.openWhatsAppDraft(
+                                                context,
+                                                planConfig.supportWhatsapp,
+                                                "Hello ${planConfig.ownerName.ifBlank { "AutoSaathi" }}, I need help with my subscription payment."
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("owner_whatsapp_support_button"),
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("WhatsApp", maxLines = 1)
+                                    }
+                                }
+                                if (planConfig.ownerEmail.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            SoundEffectsManager.playTap(soundOn)
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${planConfig.ownerEmail}")).apply {
+                                                        putExtra(Intent.EXTRA_SUBJECT, "AutoSaathi Subscription Support")
+                                                    }
+                                                )
+                                            }.onFailure {
+                                                clipboard.setText(AnnotatedString(planConfig.ownerEmail))
+                                                Toast.makeText(context, "Email copied: ${planConfig.ownerEmail}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("owner_email_support_button"),
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Email", maxLines = 1)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

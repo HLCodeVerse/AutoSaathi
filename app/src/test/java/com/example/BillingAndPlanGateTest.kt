@@ -6,6 +6,7 @@ import com.example.domain.InvoiceEngine
 import com.example.domain.PlanFeatureGate
 import com.example.domain.SubscriptionAccessStatus
 import com.example.domain.SubscriptionEvaluation
+import com.example.domain.SubscriptionGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -123,5 +124,39 @@ class BillingAndPlanGateTest {
         // Unknown plan falls back safely to Premium defaults
         val unknown = PlanFeatureGate.resolve(activePaid, "nonexistent_plan", plans)
         assertEquals("premium", unknown.planCode)
+    }
+
+    @Test
+    fun approvedMembershipNeverShowsTrialEvenWhenTrialEndsAfterPaidUntil() {
+        val nowMs = 1_760_000_000_000L
+        val dayMs = 86_400_000L
+
+        // Case 1: paid_until is populated but shorter than trial_ends_at
+        val evalPaid = SubscriptionGuard.evaluate(
+            trialEndsAtMs = nowMs + 14 * dayMs,
+            paidUntilMs = nowMs + 7 * dayMs,
+            lastServerTimeMs = nowMs,
+            lastServerElapsedRealtimeMs = 1000L,
+            currentDeviceTimeMs = nowMs,
+            currentElapsedRealtimeMs = 1000L,
+            lastOnlineCheckMs = nowMs,
+            hasApprovedPayment = false
+        )
+        assertEquals(SubscriptionAccessStatus.ACTIVE, evalPaid.status)
+        assertFalse(evalPaid.isTrial)
+
+        // Case 2: approved payment exists even if paid_until has not propagated yet
+        val evalApproved = SubscriptionGuard.evaluate(
+            trialEndsAtMs = nowMs + 10 * dayMs,
+            paidUntilMs = null,
+            lastServerTimeMs = nowMs,
+            lastServerElapsedRealtimeMs = 1000L,
+            currentDeviceTimeMs = nowMs,
+            currentElapsedRealtimeMs = 1000L,
+            lastOnlineCheckMs = nowMs,
+            hasApprovedPayment = true
+        )
+        assertEquals(SubscriptionAccessStatus.ACTIVE, evalApproved.status)
+        assertFalse(evalApproved.isTrial)
     }
 }

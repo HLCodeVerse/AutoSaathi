@@ -21,7 +21,8 @@ object SubscriptionGuard {
         currentDeviceTimeMs: Long,
         currentElapsedRealtimeMs: Long,
         lastOnlineCheckMs: Long?,
-        isNewLocalAccount: Boolean = false
+        isNewLocalAccount: Boolean = false,
+        hasApprovedPayment: Boolean = false
     ): SubscriptionEvaluation {
         if (isBlocked) {
             return SubscriptionEvaluation(
@@ -58,7 +59,7 @@ object SubscriptionGuard {
                         isReadOnly = true,
                         daysRemaining = 0L,
                         expiryEpochMs = maxOf(trialEndsAtMs ?: 0L, paidUntilMs ?: 0L).takeIf { it > 0L },
-                        isTrial = paidUntilMs == null || (trialEndsAtMs != null && trialEndsAtMs > paidUntilMs),
+                        isTrial = !hasApprovedPayment && (paidUntilMs == null || paidUntilMs <= 0L),
                         expiresSoon = true
                     )
                 }
@@ -71,7 +72,7 @@ object SubscriptionGuard {
                         isReadOnly = true,
                         daysRemaining = 0L,
                         expiryEpochMs = maxOf(trialEndsAtMs ?: 0L, paidUntilMs ?: 0L).takeIf { it > 0L },
-                        isTrial = paidUntilMs == null,
+                        isTrial = !hasApprovedPayment && (paidUntilMs == null || paidUntilMs <= 0L),
                         expiresSoon = true
                     )
                 }
@@ -108,7 +109,8 @@ object SubscriptionGuard {
             )
         }
 
-        val isTrial = (paidUntilMs == null) || (trialEndsAtMs != null && trialEndsAtMs >= paidUntilMs)
+        // A driver with any paid expiry timestamp or approved payment is a paid member, never stuck on trial.
+        val isTrial = !hasApprovedPayment && (paidUntilMs == null || paidUntilMs <= 0L)
         val graceEndMs = effectiveExpiry + graceDays * MS_PER_DAY
         val msLeft = effectiveExpiry - effectiveNowMs
         val daysLeft = if (msLeft > 0L) ceil(msLeft.toDouble() / MS_PER_DAY.toDouble()).toLong() else 0L

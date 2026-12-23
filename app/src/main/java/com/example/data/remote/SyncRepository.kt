@@ -320,7 +320,17 @@ class SyncRepository(
                     filter { eq("driver_id", driverId) }
                 }.decodeList<RemoteSubscriptionPayment>()
                 if (pays.isNotEmpty()) {
-                    dao.upsertSubscriptionPayments(pays.map { it.toEntity() })
+                    val entities = pays.map { it.toEntity() }
+                    dao.upsertSubscriptionPayments(entities)
+                    val latestApproved = entities
+                        .filter { it.status.equals("approved", ignoreCase = true) }
+                        .maxByOrNull { it.reviewedAtMs ?: it.submittedAtMs }
+                    if (latestApproved != null && latestApproved.planCode.isNotBlank()) {
+                        val currentActive = prefs.current().activePlanCode
+                        if (currentActive.isBlank() || currentActive.equals("trial", ignoreCase = true)) {
+                            prefs.setActivePlanCode(latestApproved.planCode)
+                        }
+                    }
                 }
             }
         }

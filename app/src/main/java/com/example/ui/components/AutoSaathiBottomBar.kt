@@ -55,8 +55,8 @@ data class BottomNavItemData(
 )
 
 /**
- * Pure white/surface bottom navigation bar with a smooth sliding yellow pill indicator
- * and high-contrast dark ink on yellow. Minimum 56dp touch height per item.
+ * Clean flat bottom navigation bar inspired by the reference mockups,
+ * featuring an animated top indicator line and active theme colors.
  */
 @Composable
 fun AutoSaathiBottomBar(
@@ -68,6 +68,8 @@ fun AutoSaathiBottomBar(
     val c = LocalSchoolAutoColors.current
     val reduced = LocalReducedMotion.current
     val safeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+    val activeTint = if (c.heroBanner == c.accent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+    val indicatorColor = if (c.heroBanner == c.accent) c.accent else c.heroBanner
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -82,47 +84,46 @@ fun AutoSaathiBottomBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(74.dp)
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .height(70.dp)
             ) {
                 val itemWidth = maxWidth / items.size.coerceAtLeast(1)
-                val pillWidth = (itemWidth - 10.dp).coerceAtLeast(44.dp)
-                val targetOffset = itemWidth * safeIndex + (itemWidth - pillWidth) / 2
+                val barWidth = (itemWidth - 20.dp).coerceAtLeast(36.dp)
+                val targetOffset = itemWidth * safeIndex + (itemWidth - barWidth) / 2
 
                 val animatedOffset by animateDpAsState(
                     targetValue = targetOffset,
                     animationSpec = if (reduced) tween(0) else spring(
-                        dampingRatio = 0.82f,
+                        dampingRatio = 0.85f,
                         stiffness = Spring.StiffnessMediumLow
                     ),
-                    label = "navSlideOffset"
+                    label = "navSlideLine"
                 )
 
-                // Sliding yellow indicator behind active icon
+                // Crisp top active indicator bar matching the reference mockups
                 Box(
                     modifier = Modifier
-                        .offset(x = animatedOffset, y = 2.dp)
-                        .width(pillWidth)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(17.dp))
-                        .background(c.navBarIndicator)
+                        .offset(x = animatedOffset, y = 0.dp)
+                        .width(barWidth)
+                        .height(3.5.dp)
+                        .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
+                        .background(indicatorColor)
                 )
 
-                Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                ) {
                     items.forEachIndexed { index, item ->
                         val selected = index == safeIndex
                         val contentColor by animateColorAsState(
-                            targetValue = if (selected) c.navBarActiveContent else c.navBarInactiveContent,
+                            targetValue = if (selected) activeTint else c.navBarInactiveContent,
                             animationSpec = tween(if (reduced) 0 else 180),
                             label = "navIconColor"
                         )
-                        val labelColor by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.onSurface else c.navBarInactiveContent,
-                            animationSpec = tween(if (reduced) 0 else 180),
-                            label = "navLabelColor"
-                        )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.06f else 1f,
+                            targetValue = if (selected) 1.08f else 1f,
                             animationSpec = if (reduced) tween(0) else spring(
                                 dampingRatio = Spring.DampingRatioMediumBouncy,
                                 stiffness = Spring.StiffnessMedium
@@ -144,33 +145,27 @@ fun AutoSaathiBottomBar(
                                 .testTag(item.tag),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(
+                            Spacer(Modifier.height(4.dp))
+                            Icon(
+                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                contentDescription = item.label,
+                                tint = contentColor,
                                 modifier = Modifier
-                                    .height(36.dp)
-                                    .fillMaxWidth(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                    contentDescription = item.label,
-                                    tint = contentColor,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
-                                )
-                            }
-                            Spacer(Modifier.height(2.dp))
+                                    .size(25.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp
                                 ),
-                                color = labelColor,
+                                color = contentColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

@@ -127,6 +127,13 @@ create table if not exists autosaathi.students (
 );
 create index if not exists idx_autosaathi_students_driver_cursor on autosaathi.students(driver_id, sync_cursor);
 
+-- Optional route & timing metadata (safe idempotent upgrade for existing databases)
+alter table autosaathi.schools add column if not exists pickup_time text not null default '';
+alter table autosaathi.schools add column if not exists drop_time text not null default '';
+alter table autosaathi.students add column if not exists route_name text not null default '';
+alter table autosaathi.students add column if not exists pickup_time text not null default '';
+alter table autosaathi.students add column if not exists drop_time text not null default '';
+
 create table if not exists autosaathi.guardians (
   id uuid primary key,
   driver_id uuid not null references auth.users(id) on delete cascade,
@@ -287,8 +294,33 @@ end $$;
 
 create table if not exists autosaathi.admins (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  created_at timestamptz not null default now()
+  email text unique,
+  full_name text not null default 'Owner',
+  phone text not null default '',
+  role text not null default 'owner' check (role in ('owner', 'super_admin', 'support', 'finance')),
+  is_active boolean not null default true,
+  notes text not null default '',
+  last_login_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
+
+-- Safe idempotent upgrades for existing databases
+alter table autosaathi.admins add column if not exists email text;
+alter table autosaathi.admins add column if not exists full_name text not null default 'Owner';
+alter table autosaathi.admins add column if not exists phone text not null default '';
+alter table autosaathi.admins add column if not exists role text not null default 'owner';
+alter table autosaathi.admins add column if not exists is_active boolean not null default true;
+alter table autosaathi.admins add column if not exists notes text not null default '';
+alter table autosaathi.admins add column if not exists last_login_at timestamptz;
+alter table autosaathi.admins add column if not exists updated_at timestamptz not null default now();
+create unique index if not exists idx_autosaathi_admins_email_unique
+  on autosaathi.admins (lower(email))
+  where email is not null;
+
+-- NOTE ON ADMIN PASSWORD:
+-- Passwords are NEVER stored in autosaathi.admins or autosaathi.plan_config.
+-- Admin credentials live exclusively hashed (bcrypt) inside Supabase Auth (auth.users).
 
 create or replace function autosaathi.is_admin()
 returns boolean
@@ -297,7 +329,11 @@ stable
 security definer
 set search_path = autosaathi, auth, pg_temp
 as $$
-  select exists (select 1 from autosaathi.admins where user_id = auth.uid());
+  select exists (
+    select 1 from autosaathi.admins
+     where user_id = auth.uid()
+       and is_active = true
+  );
 $$;
 
 create table if not exists autosaathi.plan_config (
@@ -307,11 +343,47 @@ create table if not exists autosaathi.plan_config (
   grace_days integer not null default 3 check (grace_days >= 0),
   owner_upi_id text not null default '',
   owner_name text not null default 'AutoSaathi',
+  owner_email text not null default '',
+  owner_phone text not null default '',
+  support_whatsapp text not null default '',
+  support_hours text not null default '',
+  payment_instructions text not null default '',
+  upi_qr_note text not null default 'AutoSaathi Subscription',
+  gst_percent numeric(5,2) not null default 0,
+  bank_account_name text not null default '',
+  bank_account_no text not null default '',
+  bank_ifsc text not null default '',
+  announcement_text text not null default '',
+  announcement_active boolean not null default false,
+  min_app_version_code integer not null default 1,
+  maintenance_mode boolean not null default false,
+  maintenance_message text not null default 'AutoSaathi is under brief maintenance. Please try again shortly.',
+  privacy_policy_url text not null default '',
+  terms_url text not null default '',
+  referral_bonus_days integer not null default 0,
   updated_at timestamptz not null default now()
 );
 
--- Ensure default is 3 days on existing databases as well
+-- Ensure default & new columns exist on existing databases as well
 alter table autosaathi.plan_config alter column trial_days set default 3;
+alter table autosaathi.plan_config add column if not exists owner_email text not null default '';
+alter table autosaathi.plan_config add column if not exists owner_phone text not null default '';
+alter table autosaathi.plan_config add column if not exists support_whatsapp text not null default '';
+alter table autosaathi.plan_config add column if not exists support_hours text not null default '';
+alter table autosaathi.plan_config add column if not exists payment_instructions text not null default '';
+alter table autosaathi.plan_config add column if not exists upi_qr_note text not null default 'AutoSaathi Subscription';
+alter table autosaathi.plan_config add column if not exists gst_percent numeric(5,2) not null default 0;
+alter table autosaathi.plan_config add column if not exists bank_account_name text not null default '';
+alter table autosaathi.plan_config add column if not exists bank_account_no text not null default '';
+alter table autosaathi.plan_config add column if not exists bank_ifsc text not null default '';
+alter table autosaathi.plan_config add column if not exists announcement_text text not null default '';
+alter table autosaathi.plan_config add column if not exists announcement_active boolean not null default false;
+alter table autosaathi.plan_config add column if not exists min_app_version_code integer not null default 1;
+alter table autosaathi.plan_config add column if not exists maintenance_mode boolean not null default false;
+alter table autosaathi.plan_config add column if not exists maintenance_message text not null default 'AutoSaathi is under brief maintenance. Please try again shortly.';
+alter table autosaathi.plan_config add column if not exists privacy_policy_url text not null default '';
+alter table autosaathi.plan_config add column if not exists terms_url text not null default '';
+alter table autosaathi.plan_config add column if not exists referral_bonus_days integer not null default 0;
 
 insert into autosaathi.plan_config (id, monthly_price_paise, trial_days, grace_days, owner_upi_id, owner_name)
 values (1, 9900, 3, 3, '', 'AutoSaathi')
@@ -718,6 +790,106 @@ begin
 end;
 $$;
 
+create or replace function autosaathi.admin_update_settings(
+  p_owner_upi_id text default null,
+  p_owner_name text default null,
+  p_owner_email text default null,
+  p_owner_phone text default null,
+  p_support_whatsapp text default null,
+  p_support_hours text default null,
+  p_payment_instructions text default null,
+  p_upi_qr_note text default null,
+  p_bank_account_name text default null,
+  p_bank_account_no text default null,
+  p_bank_ifsc text default null,
+  p_monthly_price_paise bigint default null,
+  p_trial_days integer default null,
+  p_grace_days integer default null,
+  p_gst_percent numeric default null,
+  p_announcement_text text default null,
+  p_announcement_active boolean default null,
+  p_maintenance_mode boolean default null,
+  p_maintenance_message text default null,
+  p_min_app_version_code integer default null,
+  p_privacy_policy_url text default null,
+  p_terms_url text default null,
+  p_referral_bonus_days integer default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = autosaathi, auth, pg_temp
+as $$
+begin
+  if auth.uid() is not null and not autosaathi.is_admin() then
+    raise exception 'Unauthorized: admin only';
+  end if;
+  update autosaathi.plan_config set
+    owner_upi_id = coalesce(trim(p_owner_upi_id), owner_upi_id),
+    owner_name = coalesce(nullif(trim(p_owner_name), ''), owner_name),
+    owner_email = coalesce(trim(p_owner_email), owner_email),
+    owner_phone = coalesce(trim(p_owner_phone), owner_phone),
+    support_whatsapp = coalesce(trim(p_support_whatsapp), support_whatsapp),
+    support_hours = coalesce(trim(p_support_hours), support_hours),
+    payment_instructions = coalesce(trim(p_payment_instructions), payment_instructions),
+    upi_qr_note = coalesce(nullif(trim(p_upi_qr_note), ''), upi_qr_note),
+    bank_account_name = coalesce(trim(p_bank_account_name), bank_account_name),
+    bank_account_no = coalesce(trim(p_bank_account_no), bank_account_no),
+    bank_ifsc = coalesce(upper(trim(p_bank_ifsc)), bank_ifsc),
+    monthly_price_paise = coalesce(greatest(p_monthly_price_paise, 0), monthly_price_paise),
+    trial_days = coalesce(greatest(p_trial_days, 0), trial_days),
+    grace_days = coalesce(greatest(p_grace_days, 0), grace_days),
+    gst_percent = coalesce(greatest(p_gst_percent, 0), gst_percent),
+    announcement_text = coalesce(trim(p_announcement_text), announcement_text),
+    announcement_active = coalesce(p_announcement_active, announcement_active),
+    maintenance_mode = coalesce(p_maintenance_mode, maintenance_mode),
+    maintenance_message = coalesce(trim(p_maintenance_message), maintenance_message),
+    min_app_version_code = coalesce(greatest(p_min_app_version_code, 1), min_app_version_code),
+    privacy_policy_url = coalesce(trim(p_privacy_policy_url), privacy_policy_url),
+    terms_url = coalesce(trim(p_terms_url), terms_url),
+    referral_bonus_days = coalesce(greatest(p_referral_bonus_days, 0), referral_bonus_days),
+    updated_at = now()
+  where id = 1;
+end;
+$$;
+
+create or replace function autosaathi.admin_upsert_admin(
+  p_email text,
+  p_full_name text default 'Owner',
+  p_phone text default '',
+  p_role text default 'owner',
+  p_is_active boolean default true,
+  p_notes text default ''
+)
+returns text
+language plpgsql
+security definer
+set search_path = autosaathi, auth, pg_temp
+as $$
+declare
+  v_uid uuid;
+begin
+  if auth.uid() is not null and not autosaathi.is_admin() then
+    raise exception 'Unauthorized: admin only';
+  end if;
+  select id into v_uid from auth.users where lower(email) = lower(trim(p_email)) limit 1;
+  if v_uid is null then
+    raise exception 'No Supabase Auth user found for email: %. Create the user in Authentication -> Users first.', p_email;
+  end if;
+  insert into autosaathi.admins (user_id, email, full_name, phone, role, is_active, notes, updated_at)
+  values (v_uid, lower(trim(p_email)), trim(p_full_name), trim(p_phone), lower(trim(p_role)), p_is_active, coalesce(p_notes, ''), now())
+  on conflict (user_id) do update set
+    email = excluded.email,
+    full_name = excluded.full_name,
+    phone = excluded.phone,
+    role = excluded.role,
+    is_active = excluded.is_active,
+    notes = excluded.notes,
+    updated_at = now();
+  return 'Admin updated: ' || lower(trim(p_email)) || ' (' || v_uid::text || ')';
+end;
+$$;
+
 create or replace function autosaathi.admin_extend_driver_trial(p_driver_id uuid, p_days integer)
 returns timestamptz
 language plpgsql
@@ -1004,10 +1176,39 @@ notify pgrst, 'reload schema';
 -- ============================================================================
 -- 7. COPY-PASTE ADMIN WORKFLOW CHEATSHEET (SQL EDITOR ONLY)
 -- ============================================================================
--- Set your Owner UPI ID, price (in paise; 9900 = Rs 99/month), and default trial days (default 3):
---   UPDATE autosaathi.plan_config
---   SET owner_upi_id = 'yourupi@bank', owner_name = 'AutoSaathi Owner', monthly_price_paise = 9900, trial_days = 3
---   WHERE id = 1;
+-- Update Owner UPI ID, payee name, support email, phone, WhatsApp, bank details,
+-- payment instructions, announcement banner & policies (drivers see updates live!):
+--   SELECT autosaathi.admin_update_settings(
+--     p_owner_upi_id         => 'yourupi@bank',
+--     p_owner_name           => 'AutoSaathi Owner',
+--     p_owner_email          => 'support@yourdomain.com',
+--     p_owner_phone          => '+919876543210',
+--     p_support_whatsapp     => '919876543210',
+--     p_support_hours        => '9 AM – 8 PM IST',
+--     p_payment_instructions => 'Pay exact plan amount and upload a clear UTR screenshot.',
+--     p_upi_qr_note          => 'AutoSaathi Subscription',
+--     p_bank_account_name    => 'Your Name',
+--     p_bank_account_no      => '',
+--     p_bank_ifsc            => '',
+--     p_monthly_price_paise  => 9900,
+--     p_trial_days           => 3,
+--     p_grace_days           => 3,
+--     p_announcement_text    => '',
+--     p_announcement_active  => false
+--   );
+--
+-- Register / update an Admin profile (private table; password stays in Supabase Auth):
+--   SELECT autosaathi.admin_upsert_admin(
+--     'owner@yourdomain.com', 'Owner Name', '+919876543210', 'owner', true, 'Primary owner'
+--   );
+--
+-- To change an admin's password securely (bcrypt-hashed in Supabase Auth — NEVER store plaintext!):
+--   Preferred: Supabase Dashboard -> Authentication -> Users -> select email -> Update Password.
+--   SQL Editor equivalent:
+--   UPDATE auth.users
+--      SET encrypted_password = crypt('CHANGE_TO_STRONG_PASSWORD', gen_salt('bf')),
+--          updated_at = now()
+--    WHERE lower(email) = lower('owner@yourdomain.com');
 --
 -- Add or update a Basic / Premium / Custom plan (drivers see it automatically on next sync!):
 --   SELECT autosaathi.admin_add_plan(

@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SubscriptionEntity::class,
         SubscriptionPaymentEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class SchoolAutoDatabase : RoomDatabase() {
@@ -57,12 +57,36 @@ abstract class SchoolAutoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN ownerEmail TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN ownerPhone TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN supportWhatsapp TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN supportHours TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN paymentInstructions TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN upiQrNote TEXT NOT NULL DEFAULT 'AutoSaathi Subscription'")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN gstPercent REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN bankAccountName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN bankAccountNo TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN bankIfsc TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN announcementText TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN announcementActive INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN minAppVersionCode INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN maintenanceMode INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN maintenanceMessage TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN privacyPolicyUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN termsUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE plan_config ADD COLUMN referralBonusDays INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /**
          * Explicit forward-only migrations array. Never uses fallbackToDestructiveMigration.
          */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
-            MIGRATION_2_3
+            MIGRATION_2_3,
+            MIGRATION_3_4
         )
 
         @Volatile
@@ -82,9 +106,23 @@ abstract class SchoolAutoDatabase : RoomDatabase() {
                             // Seed default plan_config row only (no fake student/payment data)
                             db.execSQL(
                                 """
-                                INSERT OR IGNORE INTO plan_config
-                                (id, monthlyPricePaise, trialDays, graceDays, ownerUpiId, ownerName, updatedAt)
-                                VALUES (1, 9900, 3, 3, '', 'AutoSaathi', 0)
+                                INSERT OR IGNORE INTO plan_config (
+                                    id, monthlyPricePaise, trialDays, graceDays, ownerUpiId, ownerName,
+                                    ownerEmail, ownerPhone, supportWhatsapp, supportHours,
+                                    paymentInstructions, upiQrNote, gstPercent,
+                                    bankAccountName, bankAccountNo, bankIfsc,
+                                    announcementText, announcementActive,
+                                    minAppVersionCode, maintenanceMode, maintenanceMessage,
+                                    privacyPolicyUrl, termsUrl, referralBonusDays, updatedAt
+                                ) VALUES (
+                                    1, 9900, 3, 3, '', 'AutoSaathi',
+                                    '', '', '', '',
+                                    '', 'AutoSaathi Subscription', 0.0,
+                                    '', '', '',
+                                    '', 0,
+                                    1, 0, '',
+                                    '', '', 0, 0
+                                )
                                 """.trimIndent()
                             )
                         }

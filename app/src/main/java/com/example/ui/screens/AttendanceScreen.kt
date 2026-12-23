@@ -106,6 +106,9 @@ import com.example.domain.TripType
 import com.example.ui.UndoAttendanceAction
 import com.example.ui.components.AnimatedAutoEmptyState
 import com.example.ui.components.CheckmarkConfettiOverlay
+import com.example.ui.components.CurvedHeroWaveHeader
+import com.example.ui.components.HeroPillButton
+import com.example.ui.components.PastelKpiCard
 import com.example.ui.components.StaggeredReveal
 import com.example.ui.components.SubscriptionReadOnlyBanner
 import com.example.ui.theme.LocalAppLanguage
@@ -209,74 +212,86 @@ fun AttendanceScreen(
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .widthIn(max = 680.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 1. Sleek Top Title + Holiday button
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(
-                            text = "Attendance",
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
-                        )
-                        Text(
-                            text = if (selectedTrip == TripType.MORNING) "Morning Pickup Roll" else "Return Drop Roll",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(modifier = Modifier.fillMaxSize()) {
+            CurvedHeroWaveHeader(
+                tagline = "Daily Roll & Trip Tracking",
+                screenTitle = "Attendance",
+                screenSubtitle = if (selectedTrip == TripType.MORNING) "Morning Pickup Roll" else "Return Drop Roll",
+                screenIcon = Icons.Rounded.Schedule,
+                extraBottomPadding = 28.dp,
+                trailingActions = {
+                    if (!isToday) {
+                        HeroPillButton(
+                            text = "Today",
+                            onClick = { onSelectDate(MoneyAndDates.todayIso()) }
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!isToday) {
-                            Surface(
-                                onClick = { onSelectDate(MoneyAndDates.todayIso()) },
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Today",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                        }
-                        Surface(
-                            onClick = { showHolidayDialog = true },
-                            enabled = !subscriptionEval.isReadOnly,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, c.cardBorder),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("attendance_holiday_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.BeachAccess,
-                                    contentDescription = "Mark holiday",
-                                    tint = c.amber,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
+                    Surface(
+                        onClick = { showHolidayDialog = true },
+                        enabled = !subscriptionEval.isReadOnly,
+                        shape = CircleShape,
+                        color = c.heroContent.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, c.heroContent.copy(alpha = 0.18f)),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("attendance_holiday_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.BeachAccess,
+                                contentDescription = "Mark holiday",
+                                tint = c.heroContent,
+                                modifier = Modifier.size(21.dp)
+                            )
                         }
                     }
                 }
-            }
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Soft pastel 3-column KPI row (Present / Absent / Leave)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PastelKpiCard(
+                            value = presentCount.toString(),
+                            label = "Present",
+                            icon = Icons.Rounded.CheckCircle,
+                            tint = c.green,
+                            background = c.greenBg,
+                            onClick = { activeFilter = AttendanceFilter.PRESENT },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PastelKpiCard(
+                            value = absentCount.toString(),
+                            label = "Absent",
+                            icon = Icons.Rounded.Close,
+                            tint = c.red,
+                            background = c.redBg,
+                            onClick = { activeFilter = AttendanceFilter.ABSENT },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PastelKpiCard(
+                            value = (totalCount - markedCount).coerceAtLeast(0).toString(),
+                            label = "Pending",
+                            icon = Icons.Rounded.Schedule,
+                            tint = c.amber,
+                            background = c.amberBg,
+                            onClick = { activeFilter = AttendanceFilter.UNMARKED },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
 
             // 2. Date Selector Pill
             item {
@@ -620,6 +635,7 @@ fun AttendanceScreen(
                         onOpenDetail = { onOpenStudentDetail(student.id) }
                     )
                 }
+            }
             }
         }
 
