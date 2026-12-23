@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="auto_yellow">#FFFFB800</color>
+    <color name="auto_ink">#FF17191F</color>
+    <color name="auto_bg_warm">#FFFAF8F3</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

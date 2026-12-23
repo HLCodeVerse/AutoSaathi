@@ -1,0 +1,96 @@
+name: Build & Publish AutoSaathi APK
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'supabase_schema.sql'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compute version
+        id: ver
+        run: |
+          # Guarantees every push gets a strictly higher versionCode than initial build (1)
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        id: build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          APP_REPO: ${{ github.repository }}
+        run: |
+          chmod +x ./gradlew
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Signing release APK with repository upload keystore..."
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/release-upload.jks"
+            KEYSTORE_PATH="${{ github.workspace }}/release-upload.jks" \
+              ./gradlew :app:assembleRelease \
+              -PappVersionCode=${{ steps.ver.outputs.code }} \
+              -PappVersionName=${{ steps.ver.outputs.name }} \
+              -PgithubRepo="${APP_REPO}"
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          else
+            echo "No release keystore secrets set — building debug-signed APK..."
+            ./gradlew :app:assembleDebug \
+              -PappVersionCode=${{ steps.ver.outputs.code }} \
+              -PappVersionName=${{ steps.ver.outputs.name }} \
+              -PgithubRepo="${APP_REPO}"
+            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+          mkdir -p dist
+          APK_NAME="autosaathi-v${{ steps.ver.outputs.name }}.apk"
+          cp "$APK_SRC" "dist/${APK_NAME}"
+          SHA256=$(sha256sum "dist/${APK_NAME}" | awk '{print $1}')
+          COMMIT_MSG=$(git log -1 --pretty=%s | head -c 240)
+          jq -n \
+            --argjson versionCode "${{ steps.ver.outputs.code }}" \
+            --arg versionName "${{ steps.ver.outputs.name }}" \
+            --arg apkName "${APK_NAME}" \
+            --arg sha256 "${SHA256}" \
+            --arg notes "${COMMIT_MSG}" \
+            --arg repository "${APP_REPO}" \
+            '{versionCode: $versionCode, versionName: $versionName, apkName: $apkName, sha256: $sha256, notes: $notes, repository: $repository}' \
+            > dist/version.json
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.name }}
+          name: AutoSaathi v${{ steps.ver.outputs.name }}
+          body: |
+            Automatic build from commit `${{ github.sha }}`.
+            **SHA-256**: `${{ steps.build.outputs.sha256 }}`
+            Open AutoSaathi on your phone to download and install this update automatically.
+          files: |
+            dist/${{ steps.build.outputs.apk_name }}
+            dist/version.json
+          draft: false
+          prerelease: false

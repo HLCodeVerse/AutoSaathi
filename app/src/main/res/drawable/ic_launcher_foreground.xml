@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Road strip -->
+    <path
+        android:fillColor="#17191F"
+        android:fillAlpha="0.22"
+        android:pathData="M24,74 L84,74 C85.1,74 86,74.9 86,76 C86,77.1 85.1,78 84,78 L24,78 C22.9,78 22,77.1 22,76 C22,74.9 22.9,74 24,74 Z" />
+    <!-- Auto canopy (ink outline + warm white highlight) -->
+    <path
+        android:fillColor="#17191F"
+        android:pathData="M28,36 C28,31.6 31.6,28 36,28 L66,28 C72.6,28 78,33.4 78,40 L78,52 L28,52 Z" />
+    <!-- Auto green lower body -->
+    <path
+        android:fillColor="#0E8A4F"
+        android:pathData="M28,51 L78,51 C80.2,51 82,52.8 82,55 L82,66 C82,68.2 80.2,70 78,70 L30,70 C27.8,70 26,68.2 26,66 L26,55 C26,52.8 27.8,51 30,51 Z" />
+    <!-- Side window -->
+    <path
+        android:fillColor="#FAF8F3"
+        android:pathData="M34,34 L52,34 L52,47 L34,47 Z" />
+    <!-- Front windshield -->
+    <path
+        android:fillColor="#E9F0FF"
+        android:pathData="M57,34 L67,34 C70.3,34 73,36.7 73,40 L73,47 L57,47 Z" />
+    <!-- Headlight -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M79,57 A3,3 0 1,1 79,63 A3,3 0 1,1 79,57 Z" />
+    <!-- Back wheel -->
+    <path
+        android:fillColor="#17191F"
+        android:pathData="M39,62 A8,8 0 1,1 39,78 A8,8 0 1,1 39,62 Z" />
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M39,66.5 A3.5,3.5 0 1,1 39,73.5 A3.5,3.5 0 1,1 39,66.5 Z" />
+    <!-- Front wheel -->
+    <path
+        android:fillColor="#17191F"
+        android:pathData="M69,62 A8,8 0 1,1 69,78 A8,8 0 1,1 69,62 Z" />
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M69,66.5 A3.5,3.5 0 1,1 69,73.5 A3.5,3.5 0 1,1 69,66.5 Z" />
+</vector>

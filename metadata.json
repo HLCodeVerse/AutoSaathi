@@ -1,0 +1,6 @@
+{
+  "name": "AutoSaathi",
+  "description": "Offline-first school auto-rickshaw companion for attendance, fees, UPI QR, receipts, WhatsApp/SMS reminders, and isolated Supabase cloud sync (autosaathi schema) in Odia, English, and Hindi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

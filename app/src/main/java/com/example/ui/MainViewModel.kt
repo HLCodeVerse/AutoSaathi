@@ -1,0 +1,1224 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.Uri
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.SchoolAutoApp
+import com.example.config.AppUpdateConfig
+import com.example.config.SupabaseConfig
+import com.example.data.remote.AppUpdateInfo
+import com.example.data.remote.AppUpdateManager
+import com.example.data.remote.UpdateCheckResult
+import com.example.data.remote.UpdateUiState
+import java.io.File
+import com.example.data.local.AttendanceEntity
+import com.example.data.local.DriverEntity
+import com.example.data.local.ExpenseEntity
+import com.example.data.local.FeeInvoiceEntity
+import com.example.data.local.GuardianEntity
+import com.example.data.local.HolidayEntity
+import com.example.data.local.MessageLogEntity
+import com.example.data.local.MessageTemplateEntity
+import com.example.data.local.PaymentEntity
+import com.example.data.local.PlanConfigEntity
+import com.example.data.local.SchoolEntity
+import com.example.data.local.StudentEntity
+import com.example.data.local.SubscriptionEntity
+import com.example.data.local.SubscriptionPaymentEntity
+import com.example.data.local.SyncConflictEntity
+import com.example.data.local.UserPrefs
+import com.example.domain.AppLanguage
+import com.example.domain.AppThemeStyle
+import com.example.domain.AttendanceStatus
+import com.example.domain.BillingCycleMode
+import com.example.domain.CardStyle
+import com.example.domain.ExpenseCategory
+import com.example.domain.InvoiceEngine
+import com.example.domain.InvoiceLedgerRow
+import com.example.domain.MessageChannel
+import com.example.domain.MoneyAndDates
+import com.example.domain.PaymentMode
+import com.example.domain.PlanEntitlements
+import com.example.domain.PlanFeatureGate
+import com.example.domain.SecurityUtils
+import com.example.domain.SoundEffectsManager
+import com.example.domain.SubscriptionEvaluation
+import com.example.domain.SubscriptionGuard
+import com.example.domain.SyncStatusState
+import com.example.domain.TemplateType
+import com.example.domain.ThemeMode
+import com.example.domain.TripType
+import com.example.work.SyncWorker
+import java.time.LocalDate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class UndoAttendanceAction(
+    val snapshot: AttendanceEntity?,
+    val driverId: String,
+    val studentId: String,
+    val studentName: String,
+    val date: String,
+    val trip: TripType
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as SchoolAutoApp
+    private val repo = app.repository
+    private val syncRepo = app.syncRepository
+    val prefsStore = app.preferences
+
+    val prefs: StateFlow<UserPrefs> = prefsStore.prefsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserPrefs())
+
+    private val _pinUnlocked = MutableStateFlow(false)
+    val pinUnlocked: StateFlow<Boolean> = _pinUnlocked.asStateFlow()
+
+    private val _authBusy = MutableStateFlow(false)
+    val authBusy: StateFlow<Boolean> = _authBusy.asStateFlow()
+
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+
+    private val _isSyncing = MutableStateFlow(false)
+    private val _isOnline = MutableStateFlow(syncRepo.isNetworkAvailable())
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+    private var lastAutoSyncAttemptMs = 0L
+    private val connectivityManager =
+        app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            _isOnline.value = true
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastAutoSyncAttemptMs > 4_000L && prefs.value.driverId != null) {
+                lastAutoSyncAttemptMs = now
+                syncNow(silent = true)
+            }
+        }
+
+        override fun onLost(network: Network) {
+            val stillOnline = syncRepo.isNetworkAvailable()
+            _isOnline.value = stillOnline
+        }
+
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            _isOnline.value = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+    }
+
+    init {
+        runCatching {
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            connectivityManager?.registerNetworkCallback(request, networkCallback)
+        }
+        // Perform one quiet background session check, sync & optional update check on launch if online
+        viewModelScope.launch {
+            val restored = syncRepo.ensureActiveSession()
+            if (_isOnline.value && (restored || prefs.value.driverId != null)) {
+                lastAutoSyncAttemptMs = SystemClock.elapsedRealtime()
+                syncNow(silent = true)
+            }
+            if (_isOnline.value && prefs.value.autoCheckUpdates) {
+                val nowWall = System.currentTimeMillis()
+                val lastCheck = prefs.value.lastUpdateCheckMs ?: 0L
+                val repo = AppUpdateManager.effectiveRepoSlug(prefs.value.githubRepo)
+                if (repo.isNotBlank() && nowWall - lastCheck > AppUpdateConfig.AUTO_CHECK_INTERVAL_MS) {
+                    checkForUpdates(manual = false)
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+    }
+
+    private val _selectedDate = MutableStateFlow(MoneyAndDates.todayIso())
+    val selectedDate: StateFlow<String> = _selectedDate.asStateFlow()
+
+    private val _selectedTrip = MutableStateFlow(TripType.MORNING)
+    val selectedTrip: StateFlow<TripType> = _selectedTrip.asStateFlow()
+
+    private val _selectedMonth = MutableStateFlow(MoneyAndDates.currentMonthIso())
+    val selectedMonth: StateFlow<String> = _selectedMonth.asStateFlow()
+
+    private val _toastEvent = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
+
+    private val _lastUndoAttendance = MutableStateFlow<UndoAttendanceAction?>(null)
+    val lastUndoAttendance: StateFlow<UndoAttendanceAction?> = _lastUndoAttendance.asStateFlow()
+
+    private val driverIdFlow = prefs.flatMapLatest { p -> flowOf(p.driverId) }
+
+    val driver: StateFlow<DriverEntity?> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(null) else repo.observeDriver(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val schools: StateFlow<List<SchoolEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeSchools(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val students: StateFlow<List<StudentEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeStudents(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val guardians: StateFlow<List<GuardianEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeAllGuardians(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val attendanceForSelected: StateFlow<List<AttendanceEntity>> = combine(
+        driverIdFlow, _selectedDate, _selectedTrip
+    ) { id, date, trip -> Triple(id, date, trip) }
+        .flatMapLatest { (id, date, trip) ->
+            if (id == null) flowOf(emptyList()) else repo.observeAttendanceForTrip(id, date, trip)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val todayAllAttendance: StateFlow<List<AttendanceEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeAttendanceForDate(id, MoneyAndDates.todayIso())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recent7DaysAttendance: StateFlow<List<AttendanceEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else {
+            val end = LocalDate.now().toString()
+            val start = LocalDate.now().minusDays(6).toString()
+            repo.observeAttendanceBetweenDates(id, start, end)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val holidays: StateFlow<List<HolidayEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeHolidays(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allInvoices: StateFlow<List<FeeInvoiceEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeAllInvoices(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allPayments: StateFlow<List<PaymentEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeAllPayments(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val expenses: StateFlow<List<ExpenseEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeExpenses(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val messageLogs: StateFlow<List<MessageLogEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeMessageLogs(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val templates: StateFlow<List<MessageTemplateEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeTemplates(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val conflicts: StateFlow<List<SyncConflictEntity>> = repo.observeUnresolvedConflicts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val planConfig: StateFlow<PlanConfigEntity> = repo.observePlanConfig()
+        .combine(flowOf(Unit)) { cfg, _ -> cfg ?: PlanConfigEntity() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlanConfigEntity())
+
+    val subscription: StateFlow<SubscriptionEntity?> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(null) else repo.observeSubscription(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val subscriptionPayments: StateFlow<List<SubscriptionPaymentEntity>> = driverIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repo.observeSubscriptionPayments(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val syncStatus: StateFlow<SyncStatusState> = combine(
+        _isSyncing,
+        _isOnline,
+        repo.observeOutboxCount(),
+        repo.observeUnresolvedConflictCount(),
+        prefs
+    ) { syncing, online, outboxCount, conflictCount, p ->
+        val cleanedError = if (!online) null else p.lastSyncError?.takeUnless {
+            it.contains("offline", ignoreCase = true)
+        }
+        SyncStatusState(
+            isSyncing = syncing,
+            pendingCount = outboxCount,
+            conflictCount = conflictCount,
+            lastSyncedAtMs = p.lastSyncedAtMs,
+            lastError = cleanedError,
+            isOnline = online
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SyncStatusState())
+
+    val subscriptionEval: StateFlow<SubscriptionEvaluation> = combine(
+        subscription, planConfig, prefs
+    ) { sub, cfg, p ->
+        SubscriptionGuard.evaluate(
+            trialEndsAtMs = sub?.trialEndsAtMs,
+            paidUntilMs = sub?.paidUntilMs,
+            graceDays = cfg.graceDays,
+            isBlocked = sub?.isBlocked ?: false,
+            lastServerTimeMs = p.lastServerTimeMs,
+            lastServerElapsedRealtimeMs = p.lastServerElapsedMs,
+            currentDeviceTimeMs = System.currentTimeMillis(),
+            currentElapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            lastOnlineCheckMs = p.lastOnlineCheckMs,
+            isNewLocalAccount = p.driverId != null && sub == null
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        SubscriptionGuard.evaluate(null, null, SupabaseConfig.DEFAULT_GRACE_DAYS, false, null, null, System.currentTimeMillis(), SystemClock.elapsedRealtime(), null, true)
+    )
+
+    val planEntitlements: StateFlow<PlanEntitlements> = combine(
+        subscriptionEval, prefs
+    ) { subEval, p ->
+        PlanFeatureGate.resolve(
+            subscriptionEval = subEval,
+            activePlanCode = p.activePlanCode,
+            plans = p.subscriptionPlans
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        PlanFeatureGate.resolve(
+            subscriptionEval.value,
+            "premium",
+            com.example.data.local.SubscriptionPlanConfig.defaults()
+        )
+    )
+
+    val ledgerForSelectedMonth: StateFlow<List<InvoiceLedgerRow>> = combine(
+        students, schools, guardians, allInvoices, allPayments, messageLogs, _selectedMonth, prefs
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val stList = values[0] as List<StudentEntity>
+        @Suppress("UNCHECKED_CAST")
+        val scList = values[1] as List<SchoolEntity>
+        @Suppress("UNCHECKED_CAST")
+        val gList = values[2] as List<GuardianEntity>
+        @Suppress("UNCHECKED_CAST")
+        val invList = values[3] as List<FeeInvoiceEntity>
+        @Suppress("UNCHECKED_CAST")
+        val payList = values[4] as List<PaymentEntity>
+        @Suppress("UNCHECKED_CAST")
+        val msgList = values[5] as List<MessageLogEntity>
+        val month = values[6] as String
+        val p = values[7] as UserPrefs
+        buildLedgerForMonth(stList, scList, gList, invList, payList, msgList, month, p)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val currentMonthLedger: StateFlow<List<InvoiceLedgerRow>> = combine(
+        students, schools, guardians, allInvoices, allPayments, messageLogs, prefs
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        buildLedgerForMonth(
+            values[0] as List<StudentEntity>,
+            values[1] as List<SchoolEntity>,
+            values[2] as List<GuardianEntity>,
+            values[3] as List<FeeInvoiceEntity>,
+            values[4] as List<PaymentEntity>,
+            values[5] as List<MessageLogEntity>,
+            MoneyAndDates.currentMonthIso(),
+            values[6] as UserPrefs
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private fun buildLedgerForMonth(
+        stList: List<StudentEntity>,
+        scList: List<SchoolEntity>,
+        gList: List<GuardianEntity>,
+        invList: List<FeeInvoiceEntity>,
+        payList: List<PaymentEntity>,
+        msgList: List<MessageLogEntity>,
+        month: String,
+        userPrefs: UserPrefs
+    ): List<InvoiceLedgerRow> {
+        val studentMap = stList.associateBy { it.id }
+        val schoolMap = scList.associateBy { it.id }
+        val invMapById = invList.associateBy { it.id }
+        val primaryGuardianByStudent = gList.groupBy { it.studentId }
+            .mapValues { (_, list) -> list.firstOrNull { it.isPrimary } ?: list.firstOrNull() }
+        val paymentsByInvoice = payList.groupBy { it.invoiceId }
+        val lastReminderByStudent = msgList
+            .filter { it.type == TemplateType.REMINDER.code }
+            .groupBy { it.studentId }
+            .mapValues { (_, list) -> list.maxOfOrNull { it.openedAt } }
+
+        return invList.filter { it.month == month }.mapNotNull { inv ->
+            val st = studentMap[inv.studentId] ?: return@mapNotNull null
+            val priorInvoices = invList.filter { it.studentId == st.id && it.month < month }
+            val priorNet = priorInvoices.map { (it.amountPaise - it.discountPaise).coerceAtLeast(0L) }
+            val priorPaid = payList.filter { p ->
+                val pInv = invMapById[p.invoiceId]
+                pInv != null && pInv.studentId == st.id && pInv.month < month
+            }.sumOf { it.amountPaise }
+            val carry = InvoiceEngine.computeCarryForwardPaise(priorNet, priorPaid)
+            val paidThis = paymentsByInvoice[inv.id].orEmpty().sumOf { it.amountPaise }
+            val net = (inv.amountPaise - inv.discountPaise).coerceAtLeast(0L)
+            val totalDue = net + carry - paidThis
+            val status = InvoiceEngine.resolveStatus(net, carry, paidThis)
+            val g = primaryGuardianByStudent[st.id]
+            val mode = userPrefs.effectiveBillingModeFor(st.id)
+            val cycle = InvoiceEngine.computeBillingCycle(month, st.joinDate, mode, st.dueDay)
+            InvoiceLedgerRow(
+                invoiceId = inv.id,
+                studentId = st.id,
+                studentName = st.name,
+                studentClass = st.studentClass,
+                schoolName = schoolMap[st.schoolId]?.name.orEmpty(),
+                month = month,
+                baseAmountPaise = inv.amountPaise,
+                discountPaise = inv.discountPaise,
+                netAmountPaise = net,
+                carryForwardPaise = carry,
+                paidThisMonthPaise = paidThis,
+                totalDuePaise = totalDue,
+                status = status,
+                primaryParentName = g?.name.orEmpty(),
+                primaryParentPhone = g?.phone.orEmpty(),
+                primaryWhatsapp = g?.whatsappNumber?.ifBlank { g.phone }.orEmpty(),
+                lastRemindedAtMs = lastReminderByStudent[st.id],
+                dueDay = cycle.dueDay,
+                billingMode = mode,
+                billingCycleLabel = cycle.label
+            )
+        }.sortedBy { it.studentName.lowercase() }
+    }
+
+    // --- Observers for detail screens ---
+    fun observeStudentAttendance(studentId: String, monthIso: String) =
+        prefs.value.driverId?.let { repo.observeStudentAttendanceForMonth(it, studentId, monthIso) }
+            ?: flowOf(emptyList())
+
+    fun observeStudentInvoices(studentId: String) =
+        prefs.value.driverId?.let { repo.observeInvoicesForStudent(it, studentId) }
+            ?: flowOf(emptyList())
+
+    fun observeStudentGuardians(studentId: String) = repo.observeGuardiansForStudent(studentId)
+
+    // --- Auth & PIN ---
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
+    fun signIn(email: String, password: String) {
+        if (!MoneyAndDates.isValidEmail(email)) {
+            _authError.value = "Enter a valid email address"
+            return
+        }
+        if (password.length < 6) {
+            _authError.value = "Password must be at least 6 characters"
+            return
+        }
+        viewModelScope.launch {
+            _authBusy.value = true
+            _authError.value = null
+            syncRepo.signIn(email, password)
+                .onSuccess {
+                    _pinUnlocked.value = true
+                    SyncWorker.enqueueImmediate(app)
+                }
+                .onFailure { _authError.value = it.message ?: "Sign-in failed" }
+            _authBusy.value = false
+        }
+    }
+
+    fun signUp(name: String, email: String, password: String) {
+        if (name.isBlank()) {
+            _authError.value = "Enter driver name"
+            return
+        }
+        if (!MoneyAndDates.isValidEmail(email)) {
+            _authError.value = "Enter a valid email address"
+            return
+        }
+        if (password.length < 6) {
+            _authError.value = "Password must be at least 6 characters"
+            return
+        }
+        viewModelScope.launch {
+            _authBusy.value = true
+            _authError.value = null
+            syncRepo.signUp(name, email, password)
+                .onSuccess {
+                    _pinUnlocked.value = true
+                    SyncWorker.enqueueImmediate(app)
+                }
+                .onFailure { _authError.value = it.message ?: "Sign-up failed" }
+            _authBusy.value = false
+        }
+    }
+
+    fun logout(clearLocal: Boolean = false) {
+        viewModelScope.launch {
+            syncRepo.signOut(clearLocal)
+            _pinUnlocked.value = false
+        }
+    }
+
+    fun unlockWithPin(pin: String): Boolean {
+        val hash = prefs.value.pinHash ?: return true
+        val ok = SecurityUtils.verifyPin(pin, hash)
+        if (ok) _pinUnlocked.value = true
+        return ok
+    }
+
+    fun unlockWithBiometric() {
+        _pinUnlocked.value = true
+    }
+
+    fun setPin(pin: String?) {
+        viewModelScope.launch {
+            prefsStore.setPinHash(pin?.takeIf { it.length == 4 }?.let { SecurityUtils.hashPin(it) })
+            if (pin == null) prefsStore.setBiometricEnabled(false)
+            _pinUnlocked.value = true
+            toast(if (pin == null) "PIN lock disabled" else "PIN lock enabled")
+        }
+    }
+
+    fun setBiometricEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsStore.setBiometricEnabled(enabled)
+            toast(if (enabled) "Fingerprint unlock enabled" else "Fingerprint unlock off")
+        }
+    }
+
+    // --- Settings ---
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch { prefsStore.setLanguage(language) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { prefsStore.setThemeMode(mode) }
+    }
+
+    fun setThemeStyle(style: AppThemeStyle) {
+        viewModelScope.launch { prefsStore.setThemeStyle(style) }
+    }
+
+    fun setCardStyle(style: CardStyle) {
+        viewModelScope.launch { prefsStore.setCardStyle(style) }
+    }
+
+    fun setBillingCycleMode(mode: BillingCycleMode) {
+        viewModelScope.launch {
+            prefsStore.setBillingCycleMode(mode)
+            toast(
+                if (mode == BillingCycleMode.REGISTRATION_DATE) "Billing: From Join Date"
+                else "Billing: Monthly (1st–End)"
+            )
+        }
+    }
+
+    fun setSoundEffectsEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setSoundEffectsEnabled(enabled) }
+    }
+
+    fun setReducedMotion(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setReducedMotion(enabled) }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            val existing = AppUpdateManager.effectiveRepoSlug(prefs.value.githubRepo)
+            prefsStore.setGithubUpdateConfig(existing, enabled)
+        }
+    }
+
+    fun setHasSeenWalkthrough(seen: Boolean) {
+        viewModelScope.launch { prefsStore.setHasSeenWalkthrough(seen) }
+    }
+
+    fun saveStopCoord(key: String, lat: Double, lng: Double) {
+        viewModelScope.launch {
+            prefsStore.setStopCoord(key, lat, lng)
+            SoundEffectsManager.playSave(prefs.value.soundEffectsEnabled)
+        }
+    }
+
+    fun removeStopCoord(key: String) {
+        viewModelScope.launch {
+            prefsStore.removeStopCoord(key)
+        }
+    }
+
+    // --- Gemini AI (User-provided free API key) ---
+    private val _aiMessages = MutableStateFlow<List<com.example.data.remote.AiChatMessage>>(emptyList())
+    val aiMessages: StateFlow<List<com.example.data.remote.AiChatMessage>> = _aiMessages.asStateFlow()
+
+    private val _aiBusy = MutableStateFlow(false)
+    val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
+
+    private val _aiError = MutableStateFlow<String?>(null)
+    val aiError: StateFlow<String?> = _aiError.asStateFlow()
+
+    private val _aiQuickInsight = MutableStateFlow<String?>(null)
+    val aiQuickInsight: StateFlow<String?> = _aiQuickInsight.asStateFlow()
+
+    private val _aiInsightBusy = MutableStateFlow(false)
+    val aiInsightBusy: StateFlow<Boolean> = _aiInsightBusy.asStateFlow()
+
+    fun saveGeminiConfig(apiKey: String, model: String, isManualOverride: Boolean = true) {
+        viewModelScope.launch {
+            prefsStore.setGeminiConfig(apiKey, model, isManualOverride)
+            _aiError.value = null
+            SoundEffectsManager.playSave(prefs.value.soundEffectsEnabled)
+            toast(if (apiKey.trim().isEmpty()) "Gemini API key cleared" else "Gemini AI settings saved")
+        }
+    }
+
+    fun addDriverCustomModel(modelId: String) {
+        val clean = modelId.trim().removePrefix("models/")
+        if (clean.isEmpty()) {
+            toast("Enter a model name (e.g. gemini-3.8-flash)")
+            return
+        }
+        viewModelScope.launch {
+            prefsStore.addDriverCustomModel(clean)
+            _aiError.value = null
+            SoundEffectsManager.playSave(prefs.value.soundEffectsEnabled)
+            toast("Added & selected model: $clean")
+        }
+    }
+
+    fun useAdminDefaultModel() {
+        viewModelScope.launch {
+            val defaultModel = prefs.value.adminAiModels.firstOrNull { it.isDefault }?.modelId
+                ?: com.example.data.remote.GeminiAssistantService.DEFAULT_MODEL
+            prefsStore.setGeminiConfig(prefs.value.geminiApiKey, defaultModel, isManualOverride = false)
+            _aiError.value = null
+            toast("Using admin default: $defaultModel")
+        }
+    }
+
+    fun addDriverCustomClass(className: String) {
+        val clean = className.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            prefsStore.addDriverCustomClass(clean)
+            toast("Class saved: $clean")
+        }
+    }
+
+    fun addDriverCustomLocation(locationName: String) {
+        val clean = locationName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            prefsStore.addDriverCustomLocation(clean)
+            toast("Location saved: $clean")
+        }
+    }
+
+    fun clearAiChat() {
+        _aiMessages.value = emptyList()
+        _aiError.value = null
+    }
+
+    fun askGemini(prompt: String, screen: com.example.data.remote.AiScreenContext) {
+        val clean = prompt.trim()
+        if (clean.isEmpty() || _aiBusy.value) return
+        val key = prefs.value.geminiApiKey.trim()
+        if (key.isEmpty()) {
+            _aiError.value = "Add your free Gemini API key to start."
+            return
+        }
+        val historySnapshot = _aiMessages.value
+        _aiMessages.value = historySnapshot + com.example.data.remote.AiChatMessage(isUser = true, text = clean)
+        _aiError.value = null
+        viewModelScope.launch {
+            _aiBusy.value = true
+            val pinnedCount = students.value.count { prefs.value.stopCoords.containsKey("student:${it.id}") } +
+                schools.value.count { prefs.value.stopCoords.containsKey("school:${it.id}") }
+            val sysCtx = com.example.data.remote.GeminiAssistantService.buildDriverContext(
+                driver = driver.value,
+                language = prefs.value.language,
+                screen = screen,
+                students = students.value,
+                schools = schools.value,
+                todayAttendance = todayAllAttendance.value,
+                currentMonthLedger = currentMonthLedger.value,
+                expenses = expenses.value,
+                pinnedStopsCount = pinnedCount,
+                subEval = subscriptionEval.value
+            )
+            com.example.data.remote.GeminiAssistantService.generateReply(
+                apiKey = key,
+                model = prefs.value.geminiModel,
+                systemContext = sysCtx,
+                userPrompt = clean,
+                history = historySnapshot
+            ).onSuccess { reply ->
+                _aiMessages.value = _aiMessages.value + com.example.data.remote.AiChatMessage(isUser = false, text = reply)
+            }.onFailure { err ->
+                _aiError.value = err.message ?: "Gemini request failed"
+            }
+            _aiBusy.value = false
+        }
+    }
+
+    fun refreshQuickAiInsight(screen: com.example.data.remote.AiScreenContext = com.example.data.remote.AiScreenContext.HOME) {
+        val key = prefs.value.geminiApiKey.trim()
+        if (key.isEmpty() || _aiInsightBusy.value) return
+        viewModelScope.launch {
+            _aiInsightBusy.value = true
+            val pinnedCount = students.value.count { prefs.value.stopCoords.containsKey("student:${it.id}") } +
+                schools.value.count { prefs.value.stopCoords.containsKey("school:${it.id}") }
+            val sysCtx = com.example.data.remote.GeminiAssistantService.buildDriverContext(
+                driver = driver.value,
+                language = prefs.value.language,
+                screen = screen,
+                students = students.value,
+                schools = schools.value,
+                todayAttendance = todayAllAttendance.value,
+                currentMonthLedger = currentMonthLedger.value,
+                expenses = expenses.value,
+                pinnedStopsCount = pinnedCount,
+                subEval = subscriptionEval.value
+            )
+            val prompt = "Give ONE short 2-sentence actionable insight or reminder for the driver right now based on this screen (${screen.label})."
+            com.example.data.remote.GeminiAssistantService.generateReply(
+                apiKey = key,
+                model = prefs.value.geminiModel,
+                systemContext = sysCtx,
+                userPrompt = prompt
+            ).onSuccess { reply ->
+                _aiQuickInsight.value = reply
+            }.onFailure { err ->
+                toast(err.message ?: "Could not load AI insight")
+            }
+            _aiInsightBusy.value = false
+        }
+    }
+
+    fun testGeminiKey(apiKey: String, model: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            com.example.data.remote.GeminiAssistantService.testApiKey(apiKey, model)
+                .onSuccess { onResult(true, "Connected successfully!") }
+                .onFailure { onResult(false, it.message ?: "Connection failed") }
+        }
+    }
+
+    fun saveReminderSettings(enabled: Boolean, mH: Int, mM: Int, rH: Int, rM: Int, feeDay: Int) {
+        viewModelScope.launch {
+            prefsStore.setReminderSettings(enabled, mH, mM, rH, rM, feeDay)
+            toast("Reminder schedule saved")
+        }
+    }
+
+    fun saveDriverProfile(name: String, phone: String, vehicleNo: String, upiId: String, silent: Boolean = false) {
+        val driverId = prefs.value.driverId ?: return
+        if (!MoneyAndDates.isValidUpiId(upiId)) {
+            if (!silent) toast("Invalid UPI ID format (e.g. name@bank)")
+            return
+        }
+        viewModelScope.launch {
+            repo.saveDriverProfile(driverId, name, phone, vehicleNo, upiId, prefs.value.language)
+            SyncWorker.enqueueImmediate(app)
+            if (!silent) {
+                SoundEffectsManager.playSave(prefs.value.soundEffectsEnabled)
+                toast("Profile saved")
+            }
+        }
+    }
+
+    // --- Date / Trip / Month selectors ---
+    fun selectDate(dateIso: String) { _selectedDate.value = dateIso }
+    fun selectTrip(trip: TripType) { _selectedTrip.value = trip }
+    fun selectMonth(monthIso: String) { _selectedMonth.value = monthIso }
+
+    // --- Sync & Conflicts ---
+    fun syncNow(silent: Boolean = false) {
+        val driverId = prefs.value.driverId ?: return
+        if (_isSyncing.value) return
+        if (!syncRepo.isNetworkAvailable()) {
+            _isOnline.value = false
+            if (!silent) toast("Offline — saved safely on phone")
+            return
+        }
+        viewModelScope.launch {
+            _isSyncing.value = true
+            syncRepo.syncAll(driverId, silent = silent)
+                .onSuccess { if (!silent) toast("Synced successfully") }
+                .onFailure { if (!silent) toast(it.message ?: "Sync failed — will retry automatically") }
+            _isSyncing.value = false
+        }
+    }
+
+    fun resolveConflictKeepLocal(conflict: SyncConflictEntity) {
+        viewModelScope.launch {
+            repo.resolveConflictKeepLocal(conflict)
+            SyncWorker.enqueueImmediate(app)
+            toast("Kept local copy")
+        }
+    }
+
+    fun resolveConflictKeepServer(conflict: SyncConflictEntity) {
+        viewModelScope.launch {
+            repo.resolveConflictKeepServer(conflict)
+            toast("Kept cloud copy")
+        }
+    }
+
+    // --- Schools ---
+    fun saveSchool(
+        name: String,
+        address: String,
+        existing: SchoolEntity? = null,
+        lat: Double? = null,
+        lng: Double? = null
+    ) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        if (name.isBlank()) { toast("Enter school name"); return }
+        viewModelScope.launch {
+            val saved = repo.saveSchool(driverId, name, address, existing)
+            if (lat != null && lng != null) {
+                prefsStore.setStopCoord("school:${saved.id}", lat, lng)
+            }
+            SyncWorker.enqueueImmediate(app)
+            toast("School saved")
+        }
+    }
+
+    fun saveSchoolAndReturn(name: String, address: String, onCreated: (SchoolEntity) -> Unit) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        if (name.isBlank()) { toast("Enter school name"); return }
+        viewModelScope.launch {
+            val saved = repo.saveSchool(driverId, name, address, null)
+            SyncWorker.enqueueImmediate(app)
+            onCreated(saved)
+            toast("School added")
+        }
+    }
+
+    fun deleteSchool(school: SchoolEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.deleteSchool(school)
+            prefsStore.removeStopCoord("school:${school.id}")
+            SyncWorker.enqueueImmediate(app)
+        }
+    }
+
+    // --- Students ---
+    fun saveStudent(
+        existing: StudentEntity?,
+        name: String,
+        studentClass: String,
+        schoolId: String?,
+        photoPath: String?,
+        pickupPoint: String,
+        dropPoint: String,
+        routeOrder: Int,
+        monthlyFeePaise: Long,
+        dueDay: Int,
+        joinDate: String,
+        leaveDate: String?,
+        notes: String,
+        guardianName: String,
+        guardianRelation: String,
+        guardianPhone: String,
+        guardianWhatsapp: String,
+        pickupLat: Double? = null,
+        pickupLng: Double? = null,
+        billingMode: BillingCycleMode? = null,
+        onDone: () -> Unit = {}
+    ) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        if (name.isBlank()) { toast("Enter student name"); return }
+        if (existing == null) {
+            val activeCount = students.value.count { it.active }
+            val ent = planEntitlements.value
+            if (!ent.canAddStudent(activeCount)) {
+                toast("Plan limit reached (${ent.maxStudents} students). Upgrade to Premium for unlimited!")
+                return
+            }
+        }
+        if (guardianPhone.isNotBlank() && MoneyAndDates.normalizeIndianPhone10(guardianPhone) == null) {
+            toast("Enter valid 10-digit Indian phone number")
+            return
+        }
+        viewModelScope.launch {
+            val saved = repo.saveStudentWithPrimaryGuardian(
+                driverId, existing, name, studentClass, schoolId, photoPath,
+                pickupPoint, dropPoint, routeOrder, monthlyFeePaise, dueDay,
+                joinDate, leaveDate, notes, guardianName, guardianRelation,
+                guardianPhone, guardianWhatsapp
+            )
+            if (pickupLat != null && pickupLng != null) {
+                prefsStore.setStopCoord("student:${saved.id}", pickupLat, pickupLng)
+            } else if (existing != null) {
+                prefsStore.removeStopCoord("student:${saved.id}")
+            }
+            if (billingMode != null) {
+                prefsStore.setStudentBillingMode(saved.id, billingMode)
+            }
+            SyncWorker.enqueueImmediate(app)
+            toast("Student saved")
+            onDone()
+        }
+    }
+
+    fun setStudentActive(student: StudentEntity, active: Boolean) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.setStudentActive(student, active)
+            SyncWorker.enqueueImmediate(app)
+            toast(if (active) "Student restored" else "Student deactivated")
+        }
+    }
+
+    fun deleteStudent(student: StudentEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.softDeleteStudent(student)
+            SyncWorker.enqueueImmediate(app)
+            toast("Student deleted")
+        }
+    }
+
+    // --- Attendance & Holidays ---
+    fun markAttendance(student: StudentEntity, status: AttendanceStatus) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        val date = _selectedDate.value
+        val trip = _selectedTrip.value
+        viewModelScope.launch {
+            val prev = repo.markAttendance(driverId, student.id, date, trip, status)
+            _lastUndoAttendance.value = UndoAttendanceAction(prev, driverId, student.id, student.name, date, trip)
+            SyncWorker.enqueueImmediate(app)
+        }
+    }
+
+    fun undoLastAttendance() {
+        val action = _lastUndoAttendance.value ?: return
+        viewModelScope.launch {
+            repo.restoreAttendanceSnapshot(action.snapshot, action.driverId, action.studentId, action.date, action.trip)
+            _lastUndoAttendance.value = null
+            SyncWorker.enqueueImmediate(app)
+        }
+    }
+
+    fun markAllPresent() {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        val activeIds = students.value.filter { it.active }.map { it.id }
+        if (activeIds.isEmpty()) return
+        viewModelScope.launch {
+            val count = repo.markAllPresent(driverId, activeIds, _selectedDate.value, _selectedTrip.value)
+            SyncWorker.enqueueImmediate(app)
+            toast("Marked $count students present")
+        }
+    }
+
+    fun addHoliday(date: String, reason: String, schoolId: String?) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        viewModelScope.launch {
+            repo.addHoliday(driverId, date, reason.ifBlank { "Holiday" }, schoolId)
+            SyncWorker.enqueueImmediate(app)
+            toast("Holiday saved")
+        }
+    }
+
+    fun removeHoliday(holiday: HolidayEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.removeHoliday(holiday)
+            SyncWorker.enqueueImmediate(app)
+        }
+    }
+
+    // --- Invoices & Payments ---
+    fun generateInvoicesForMonth(monthIso: String = _selectedMonth.value) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        viewModelScope.launch {
+            val created = repo.generateMonthlyInvoices(
+                driverId = driverId,
+                monthIso = monthIso,
+                billingModeResolver = { id -> prefs.value.effectiveBillingModeFor(id) }
+            )
+            SyncWorker.enqueueImmediate(app)
+            toast(if (created > 0) "Generated $created invoice(s)" else "All invoices already exist for ${MoneyAndDates.formatMonthLabel(monthIso)}")
+        }
+    }
+
+    fun updateInvoiceOverride(invoice: FeeInvoiceEntity, amountPaise: Long, discountPaise: Long, note: String) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.updateInvoiceOverride(invoice, amountPaise, discountPaise, note)
+            SyncWorker.enqueueImmediate(app)
+            toast("Invoice updated")
+        }
+    }
+
+    fun recordPayment(
+        invoiceId: String,
+        monthIso: String,
+        amountPaise: Long,
+        mode: PaymentMode,
+        paidOn: String,
+        note: String,
+        existingPayment: PaymentEntity? = null,
+        onSaved: (PaymentEntity) -> Unit = {}
+    ) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        if (amountPaise <= 0L) { toast("Enter valid amount"); return }
+        viewModelScope.launch {
+            val p = repo.recordPayment(driverId, invoiceId, monthIso, amountPaise, mode, paidOn, note, existingPayment)
+            SyncWorker.enqueueImmediate(app)
+            toast("Payment saved • ${p.receiptNo}")
+            onSaved(p)
+        }
+    }
+
+    fun deletePayment(payment: PaymentEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.softDeletePayment(payment)
+            SyncWorker.enqueueImmediate(app)
+            toast("Payment deleted")
+        }
+    }
+
+    // --- Expenses ---
+    fun saveExpense(date: String, category: ExpenseCategory, amountPaise: Long, note: String, existing: ExpenseEntity? = null) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        if (amountPaise <= 0L) { toast("Enter valid amount"); return }
+        viewModelScope.launch {
+            repo.saveExpense(driverId, date, category, amountPaise, note, existing)
+            SyncWorker.enqueueImmediate(app)
+            toast("Expense saved")
+        }
+    }
+
+    fun deleteExpense(expense: ExpenseEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.softDeleteExpense(expense)
+            SyncWorker.enqueueImmediate(app)
+        }
+    }
+
+    // --- Templates & Message Logging ---
+    suspend fun getTemplateBody(type: TemplateType, language: AppLanguage): String {
+        val driverId = prefs.value.driverId ?: return com.example.domain.TemplateFormatter.defaultTemplate(type, language)
+        return repo.getTemplateText(driverId, type, language)
+    }
+
+    fun saveTemplate(type: TemplateType, language: AppLanguage, body: String) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        viewModelScope.launch {
+            repo.saveTemplate(driverId, type, language, body)
+            SyncWorker.enqueueImmediate(app)
+            toast("Template saved")
+        }
+    }
+
+    fun logMessageOpened(studentId: String, type: TemplateType, channel: MessageChannel, text: String) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        viewModelScope.launch {
+            repo.logOpenedMessage(driverId, studentId, type, channel, text)
+            SyncWorker.enqueueImmediate(app)
+        }
+    }
+
+    // --- Subscription UTR submission ---
+    fun submitSubscriptionUtr(
+        utr: String,
+        amountPaise: Long = planConfig.value.monthlyPricePaise,
+        planMonths: Int = 1,
+        onSuccess: () -> Unit = {}
+    ) {
+        val driverId = prefs.value.driverId ?: return
+        viewModelScope.launch {
+            syncRepo.submitSubscriptionUtr(driverId, amountPaise, utr, planMonths)
+                .onSuccess {
+                    toast("Payment reference submitted — pending owner verification")
+                    onSuccess()
+                }
+                .onFailure {
+                    toast(it.message ?: "Failed to submit payment reference")
+                }
+        }
+    }
+
+    // --- Backup & Account Data ---
+    suspend fun buildBackupJson(): String? {
+        val driverId = prefs.value.driverId ?: return null
+        return repo.exportBackupJson(driverId)
+    }
+
+    fun restoreFromBackupUri(uri: Uri) {
+        val driverId = prefs.value.driverId ?: return
+        viewModelScope.launch {
+            val raw = runCatching {
+                app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (raw.isNullOrBlank()) {
+                toast("Could not read backup file")
+                return@launch
+            }
+            repo.importBackupJson(driverId, raw)
+                .onSuccess { count ->
+                    SyncWorker.enqueueImmediate(app)
+                    toast("Restored $count records")
+                }
+                .onFailure { toast("Invalid backup file") }
+        }
+    }
+
+    fun deleteAllAccountData() {
+        val driverId = prefs.value.driverId ?: return
+        viewModelScope.launch {
+            repo.clearAllDriverData(driverId)
+            syncRepo.signOut(clearLocal = false)
+            _pinUnlocked.value = false
+            toast("Local account data cleared")
+        }
+    }
+
+    private fun checkWritable(): Boolean {
+        if (subscriptionEval.value.isReadOnly) {
+            toast("Read-only mode: renew subscription to make changes")
+            return false
+        }
+        return true
+    }
+
+    // --- GitHub Auto-Update ---
+    fun saveGithubUpdateConfig(repoSlug: String, autoCheck: Boolean) {
+        val normalized = AppUpdateConfig.normalizeRepoSlug(repoSlug)
+        if (normalized.isNotBlank() && !AppUpdateConfig.isValidRepoSlug(normalized)) {
+            toast("Use format: owner/repo")
+            return
+        }
+        viewModelScope.launch {
+            prefsStore.setGithubUpdateConfig(normalized, autoCheck)
+            toast("Update settings saved")
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = false) {
+        val currentState = _updateState.value
+        if (currentState is UpdateUiState.Checking || currentState is UpdateUiState.Downloading) return
+        val repoSlug = AppUpdateManager.effectiveRepoSlug(prefs.value.githubRepo)
+        if (repoSlug.isBlank()) {
+            if (manual) toast("Updates are currently managed automatically")
+            return
+        }
+        if (!syncRepo.isNetworkAvailable()) {
+            if (manual) toast("No internet connection")
+            return
+        }
+        viewModelScope.launch {
+            _updateState.value = UpdateUiState.Checking
+            val result = AppUpdateManager.checkForUpdate(
+                rawRepoSlug = repoSlug,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME
+            )
+            prefsStore.recordUpdateCheck(System.currentTimeMillis())
+            when (result) {
+                UpdateCheckResult.NotConfigured -> {
+                    _updateState.value = UpdateUiState.Idle
+                    if (manual) toast("Updates not configured yet")
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _updateState.value = UpdateUiState.UpToDate(result.currentVersionName, result.currentVersionCode)
+                    if (manual) toast("You are on the latest version (v${result.currentVersionName})")
+                }
+                is UpdateCheckResult.Available -> {
+                    if (!manual && result.info.versionCode == prefs.value.skippedVersionCode) {
+                        _updateState.value = UpdateUiState.Idle
+                    } else {
+                        _updateState.value = UpdateUiState.Available(result.info)
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    _updateState.value = if (manual) UpdateUiState.Error(result.message) else UpdateUiState.Idle
+                    if (manual) toast(result.message)
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(info: AppUpdateInfo) {
+        if (_updateState.value is UpdateUiState.Downloading) return
+        viewModelScope.launch {
+            _updateState.value = UpdateUiState.Downloading(info, 0)
+            AppUpdateManager.downloadAndVerifyApk(app, info) { percent ->
+                _updateState.value = UpdateUiState.Downloading(info, percent)
+            }.onSuccess { apkFile ->
+                _updateState.value = UpdateUiState.ReadyToInstall(info, apkFile)
+                runCatching {
+                    val launched = AppUpdateManager.launchApkInstaller(app, apkFile)
+                    if (!launched) {
+                        toast("Allow installs from AutoSaathi, then tap Install Now")
+                    }
+                }.onFailure {
+                    toast("Tap Install Now to finish updating")
+                }
+            }.onFailure { err ->
+                _updateState.value = UpdateUiState.Error(err.message ?: "Download failed")
+                toast(err.message ?: "Update download failed")
+            }
+        }
+    }
+
+    fun installDownloadedApk(apkFile: File) {
+        runCatching {
+            val launched = AppUpdateManager.launchApkInstaller(app, apkFile)
+            if (!launched) {
+                toast("Allow installs from AutoSaathi, then tap Install Now")
+            }
+        }.onFailure {
+            toast("Could not open Android installer: ${it.message}")
+        }
+    }
+
+    fun skipUpdateVersion(versionCode: Int) {
+        viewModelScope.launch {
+            prefsStore.setSkippedVersionCode(versionCode)
+            _updateState.value = UpdateUiState.Idle
+        }
+    }
+
+    fun dismissUpdatePrompt() {
+        val state = _updateState.value
+        if (state !is UpdateUiState.Downloading) {
+            _updateState.value = UpdateUiState.Idle
+        }
+    }
+
+    fun toast(message: String) {
+        _toastEvent.tryEmit(message)
+    }
+}
