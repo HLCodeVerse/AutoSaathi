@@ -125,7 +125,8 @@ jobs:
             mkdir -p .ci-signing
             SIGN_KS="${{ github.workspace }}/.ci-signing/release-upload.jks"
             SIGN_PASS_FILE="${{ github.workspace }}/.ci-signing/store.pass"
-            KEY_PASS_FILE="$SIGN_PASS_FILE"
+            mkdir -p .ci-tmp
+            KEY_PASS_FILE=".ci-tmp/key.pass"
             SIGN_ALIAS="upload"
             if [ ! -f "$SIGN_KS" ] || [ ! -f "$SIGN_PASS_FILE" ]; then
               echo "Generating persistent CI release keystore..."
@@ -141,6 +142,8 @@ jobs:
                 -validity 10000 \
                 -dname "CN=AutoSaathi,O=HLCodeVerse,C=IN"
             fi
+            cp "$SIGN_PASS_FILE" "$KEY_PASS_FILE"
+            chmod 600 "$KEY_PASS_FILE"
             KEYSTORE_PATH="$SIGN_KS" \
               STORE_PASSWORD="$(cat "$SIGN_PASS_FILE")" \
               KEY_PASSWORD="$(cat "$KEY_PASS_FILE")" \
