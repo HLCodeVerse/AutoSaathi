@@ -104,11 +104,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import android.widget.Toast
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Policy
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -137,6 +140,7 @@ import com.example.domain.CardStyle
 import com.example.domain.IntentHelpers
 import com.example.domain.MoneyAndDates
 import com.example.domain.SoundEffectsManager
+import com.example.domain.SubscriptionBilling
 import com.example.domain.SubscriptionEvaluation
 import com.example.domain.SyncStatusState
 import com.example.domain.TemplateFormatter
@@ -145,7 +149,9 @@ import com.example.domain.ThemeMode
 import com.example.domain.UpiQrGenerator
 import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.BouncyCard
+import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.LanguageSelectorChips
+import com.example.ui.components.LiveAnnouncementBanner
 import com.example.ui.components.StaggeredReveal
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AutoYellow
@@ -232,7 +238,15 @@ fun SubscriptionScreen(
     }
 
     val selectedPlan = availablePlans.firstOrNull { it.code == selectedPlanCode } ?: availablePlans.firstOrNull()
-    val totalPaise = selectedPlan?.pricePaise?.coerceAtLeast(100L) ?: 0L
+    val billing = remember(selectedPlan?.pricePaise, selectedPlan?.durationDays, planConfig.gstPercent, planConfig.referralBonusDays) {
+        SubscriptionBilling.calculateBreakdown(
+            basePricePaise = selectedPlan?.pricePaise?.coerceAtLeast(100L) ?: 0L,
+            gstPercent = planConfig.gstPercent,
+            durationDays = selectedPlan?.durationDays ?: 30,
+            referralBonusDays = planConfig.referralBonusDays
+        )
+    }
+    val totalPaise = billing.totalPaise
     val selectedMonths = selectedPlan?.let { ((it.durationDays + 15) / 30).coerceAtLeast(1) } ?: 1
     val projectedEndDate = remember(selectedPlan?.durationDays) {
         val days = selectedPlan?.durationDays ?: 30
@@ -259,100 +273,60 @@ fun SubscriptionScreen(
     }
     val latestPending = payments.firstOrNull { it.status.equals("pending", ignoreCase = true) }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .then(
-                if (isLockedMode) {
-                    Modifier.background(MaterialTheme.colorScheme.background).safeDrawingPadding()
-                } else {
-                    Modifier
-                }
-            ),
-        contentAlignment = Alignment.TopCenter
+            .background(MaterialTheme.colorScheme.background)
+            .then(if (isLockedMode) Modifier.safeDrawingPadding() else Modifier)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Top bar
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+        EditorialTopBar(
+            title = if (isLockedMode) "Unlock AutoSaathi" else s.subscription,
+            subtitle = if (isLockedMode) "Select a plan, pay & upload receipt" else "Live plans synced from database",
+            onBack = if (!isLockedMode) onBack else null,
+            trailing = {
+                IconButton(
+                    onClick = {
+                        onRefreshPlans()
+                        onRefreshSync()
+                    },
+                    modifier = Modifier.testTag("subscription_refresh_plans_button")
                 ) {
-                    if (!isLockedMode) {
-                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(c.redBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = c.red)
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isLockedMode) "Unlock AutoSaathi" else s.subscription,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
-                        )
-                        Text(
-                            text = if (isLockedMode) "Select a plan, pay & upload receipt to unlock" else "Live plans synced from database",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isLockedMode) c.red else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            onRefreshPlans()
-                            onRefreshSync()
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("subscription_refresh_plans_button")
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        modifier = Modifier.size(38.dp)
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh plans")
-                    }
-                    if (isLockedMode && onLogout != null) {
-                        IconButton(onClick = onLogout, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Rounded.Logout, contentDescription = s.logout)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh plans", modifier = Modifier.size(18.dp))
                         }
+                    }
+                }
+                if (isLockedMode && onLogout != null) {
+                    IconButton(onClick = onLogout) {
+                        Icon(Icons.Rounded.Logout, contentDescription = s.logout)
                     }
                 }
             }
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
 
-            // Live DB-driven announcement banner (shown when enabled by owner in database)
+            // Live DB-driven announcement banner (shown when enabled by owner in Settings Studio)
             if (planConfig.announcementActive && planConfig.announcementText.isNotBlank()) {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = c.blueBg,
-                        border = BorderStroke(1.dp, c.blue.copy(alpha = 0.28f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(Icons.Rounded.Campaign, contentDescription = null, tint = c.blue, modifier = Modifier.size(20.dp))
-                            Text(
-                                text = planConfig.announcementText,
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = c.blue,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+                    LiveAnnouncementBanner(text = planConfig.announcementText)
                 }
             }
 
@@ -397,8 +371,10 @@ fun SubscriptionScreen(
                                         .clip(RoundedCornerShape(16.dp))
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    val isPendingReview = eval.isTrial && latestPending != null
                                     val resolvedTierName = when {
                                         isExpiredOrLocked -> "Plan Expired"
+                                        isPendingReview -> "Verification Pending"
                                         eval.isTrial -> "Trial User"
                                         activePlanName.isNotBlank() -> "${activePlanName.trim()} User"
                                         activePlanCode.isNotBlank() -> "${activePlanCode.replace('_', ' ').replaceFirstChar { it.uppercase() }} User"
@@ -429,6 +405,7 @@ fun SubscriptionScreen(
                                     Text(
                                         text = when {
                                             isExpiredOrLocked -> "App Locked • Renew Now"
+                                            isPendingReview -> "Payment Under Review"
                                             isExpiringSoon -> "Renewal Reminder"
                                             eval.isTrial -> "You are on Free Trial"
                                             else -> "You are a ${activePlanName.ifBlank { activePlanCode.replaceFirstChar { it.uppercase() } }} Member"
@@ -505,7 +482,11 @@ fun SubscriptionScreen(
                                             color = fgColor
                                         )
                                         Text(
-                                            text = "${MoneyAndDates.formatPaise(selectedPlan.pricePaise)} / ${selectedPlan.durationDays}d",
+                                            text = if (billing.hasGst) {
+                                                "${MoneyAndDates.formatPaise(totalPaise)} incl. ${billing.gstLabel} GST"
+                                            } else {
+                                                "${MoneyAndDates.formatPaise(totalPaise)} / ${selectedPlan.durationDays}d"
+                                            },
                                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                                             color = fgColor
                                         )
@@ -650,6 +631,19 @@ fun SubscriptionScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
+                                if (planConfig.monthlyPricePaise > 0L) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    ) {
+                                        Text(
+                                            text = "Standard rate: ${MoneyAndDates.formatPaise(planConfig.monthlyPricePaise)}/mo • ${planConfig.trialDays}d trial",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         SoundEffectsManager.playTap(soundOn)
@@ -791,18 +785,80 @@ fun SubscriptionScreen(
 
             // Steps 2 & 3 shown only when a real DB plan is selected
             if (selectedPlan != null) {
+                // Referral Bonus callout when configured in Settings Studio
+                if (planConfig.referralBonusDays > 0) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = c.greenBg,
+                            border = BorderStroke(1.dp, c.green.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = c.green, modifier = Modifier.size(20.dp))
+                                Text(
+                                    text = "Referral Reward: Earn +${planConfig.referralBonusDays} bonus day(s) when a fellow driver joins through you!",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = c.green,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, c.cardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Order Summary", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Billing Summary",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                ) {
+                                    Text(
+                                        text = if (billing.hasGst) "TAX INVOICE" else "INVOICE",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            SummaryLine("Payee", planConfig.ownerName.ifBlank { "AutoSaathi" })
                             SummaryLine("Selected Plan", "${selectedPlan.name} (${selectedPlan.durationDays} days)")
+                            SummaryLine("Base Price", MoneyAndDates.formatPaise(billing.basePaise))
+                            if (billing.hasGst) {
+                                SummaryLine("GST (${billing.gstLabel})", "+ ${MoneyAndDates.formatPaise(billing.gstPaise)}")
+                            } else {
+                                SummaryLine("Taxes", "Included / No GST")
+                            }
                             SummaryLine("Valid Until (after approval)", projectedEndDate)
-                            SummaryLine("Total Payable", MoneyAndDates.formatPaise(totalPaise), MaterialTheme.colorScheme.primary, bold = true)
+                            if (planConfig.graceDays > 0) {
+                                SummaryLine("Grace Period", "${planConfig.graceDays} day(s)")
+                            }
+                            HorizontalDivider(color = c.cardBorder)
+                            SummaryLine(
+                                "Total Payable",
+                                MoneyAndDates.formatPaise(totalPaise),
+                                MaterialTheme.colorScheme.primary,
+                                bold = true
+                            )
                         }
                     }
                 }
@@ -906,7 +962,13 @@ fun SubscriptionScreen(
                                         }
                                         Text(
                                             "Pay ${MoneyAndDates.formatPaise(totalPaise)} to ${planConfig.ownerUpiId}",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Text(
+                                            "Note: $qrPaymentNote",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -1027,6 +1089,25 @@ fun SubscriptionScreen(
                                             Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy IFSC code", tint = MaterialTheme.colorScheme.primary)
                                         }
                                     }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val allDetails = buildString {
+                                            appendLine("AutoSaathi Bank Transfer")
+                                            if (planConfig.bankAccountName.isNotBlank()) appendLine("Account Holder: ${planConfig.bankAccountName}")
+                                            appendLine("Account Number: ${planConfig.bankAccountNo}")
+                                            if (planConfig.bankIfsc.isNotBlank()) appendLine("IFSC Code: ${planConfig.bankIfsc}")
+                                            append("Amount: ${MoneyAndDates.formatPaise(totalPaise)}")
+                                        }
+                                        clipboard.setText(AnnotatedString(allDetails))
+                                        Toast.makeText(context, "All bank details copied", Toast.LENGTH_SHORT).show()
+                                        SoundEffectsManager.playTap(soundOn)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("copy_all_bank_details_button")
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Copy All Bank Details")
                                 }
                             }
                         }
@@ -1382,7 +1463,48 @@ fun SubscriptionScreen(
                     }
                 }
             }
+            val hasPolicies = planConfig.privacyPolicyUrl.isNotBlank() || planConfig.termsUrl.isNotBlank()
+            if (hasPolicies) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (planConfig.privacyPolicyUrl.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    SoundEffectsManager.playTap(soundOn)
+                                    IntentHelpers.openExternalUrl(context, planConfig.privacyPolicyUrl)
+                                },
+                                modifier = Modifier.height(48.dp).testTag("subscription_privacy_policy_link")
+                            ) {
+                                Icon(Icons.Rounded.Policy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Privacy Policy", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        if (planConfig.privacyPolicyUrl.isNotBlank() && planConfig.termsUrl.isNotBlank()) {
+                            Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (planConfig.termsUrl.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    SoundEffectsManager.playTap(soundOn)
+                                    IntentHelpers.openExternalUrl(context, planConfig.termsUrl)
+                                },
+                                modifier = Modifier.height(48.dp).testTag("subscription_terms_link")
+                            ) {
+                                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Terms of Service", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
             item { Spacer(Modifier.height(16.dp)) }
+        }
         }
     }
 
@@ -1450,20 +1572,29 @@ fun TemplatesScreen(
         body = loadTemplate(selectedType, selectedLang)
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        EditorialTopBar(
+            title = s.templates,
+            subtitle = "Customize WhatsApp & SMS message text",
+            onBack = onBack
+        )
+        Box(
             modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                    Text(s.templates, style = MaterialTheme.typography.headlineSmall)
-                }
-            }
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             item { LanguageSelectorChips(selected = selectedLang, onSelect = { selectedLang = it }) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1500,6 +1631,7 @@ fun TemplatesScreen(
                 ) { Text("Reset Default") }
             }
         }
+        }
     }
 }
 
@@ -1512,20 +1644,30 @@ fun ConflictsScreen(
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        EditorialTopBar(
+            title = s.conflicts,
+            subtitle = "Resolve cloud & device sync differences",
+            countBadge = "${conflicts.size}",
+            onBack = onBack
+        )
+        Box(
             modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
-                    Text(s.conflicts, style = MaterialTheme.typography.headlineSmall)
-                }
-            }
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             if (conflicts.isEmpty()) {
                 item { Text("No pending conflicts.", style = MaterialTheme.typography.bodyMedium) }
             } else {
@@ -1548,6 +1690,7 @@ fun ConflictsScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1646,38 +1789,43 @@ fun SettingsScreen(
         onSaveReminders(true, prefs.morningReminderHour, prefs.morningReminderMinute, prefs.returnReminderHour, prefs.returnReminderMinute, prefs.feeReminderDay)
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                    Text(s.settings, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    AnimatedVisibility(visible = savedBadgeVisible, enter = fadeIn(), exit = fadeOut()) {
-                        Surface(shape = RoundedCornerShape(999.dp), color = c.greenBg) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = c.green, modifier = Modifier.size(14.dp))
-                                Text("Saved", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.green)
-                            }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        EditorialTopBar(
+            title = s.settings,
+            subtitle = "Branding, theme, reminders & backup",
+            onBack = onBack,
+            trailing = {
+                AnimatedVisibility(visible = savedBadgeVisible, enter = fadeIn(), exit = fadeOut()) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = c.greenBg) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = c.green, modifier = Modifier.size(14.dp))
+                            Text("Saved", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.green)
                         }
                     }
                 }
             }
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
 
             // Driver Profile (Auto-saves automatically!)
             item {
@@ -2325,6 +2473,7 @@ fun SettingsScreen(
                 }
             }
             item { Spacer(Modifier.height(14.dp)) }
+        }
         }
     }
 

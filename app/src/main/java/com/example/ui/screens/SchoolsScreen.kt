@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -21,19 +23,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +60,7 @@ import com.example.domain.SubscriptionEvaluation
 import com.example.ui.components.AnimatedCountText
 import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.BouncyCard
+import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.MapLocationPickerDialog
 import com.example.ui.components.StaggeredReveal
@@ -65,6 +72,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.OutlinedButton
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SchoolsScreen(
     schools: List<SchoolEntity>,
@@ -94,32 +102,30 @@ fun SchoolsScreen(
         }.sortedBy { it.name.lowercase() }
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        EditorialTopBar(
+            title = s.schools,
+            subtitle = "${studentCounts.values.sum()} assigned students",
+            countBadge = "${schools.size}",
+            onBack = onBack
+        )
+        Box(
             modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(s.schools, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text(
-                            "${schools.size} school(s) saved",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
 
             item {
                 StaggeredReveal(index = 0) {
@@ -290,6 +296,7 @@ fun SchoolsScreen(
             }
             item { Spacer(Modifier.height(12.dp)) }
         }
+        }
     }
 
     if (showAddDialog || editingSchool != null) {
@@ -302,103 +309,145 @@ fun SchoolsScreen(
         var showMapPicker by remember { mutableStateOf(false) }
         var locationError by remember { mutableStateOf(false) }
 
-        AlertDialog(
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
             onDismissRequest = {
                 showAddDialog = false
                 editingSchool = null
             },
-            title = { Text(if (target == null) s.addSchool else "Edit School") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("School Name *") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (target == null) s.addSchool else "Edit School",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
                     )
-                    OutlinedTextField(
-                        value = address,
-                        onValueChange = { address = it },
-                        label = { Text("Area / Address (optional)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedButton(
-                        onClick = { showMapPicker = true },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            width = 1.5.dp,
-                            color = when {
-                                pinLat != null -> c.green
-                                locationError -> c.red
-                                else -> MaterialTheme.colorScheme.primary
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("school_pick_map_button")
+                    IconButton(
+                        onClick = {
+                            showAddDialog = false
+                            editingSchool = null
+                        },
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = if (pinLat != null) Icons.Rounded.CheckCircle else Icons.Rounded.Map,
-                            contentDescription = null,
-                            tint = when {
-                                pinLat != null -> c.green
-                                locationError -> c.red
-                                else -> MaterialTheme.colorScheme.primary
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            text = if (pinLat != null && pinLng != null) {
-                                String.format(Locale.US, "Location Set (%.4f, %.4f)", pinLat, pinLng)
-                            } else {
-                                "Set School Location on Map *"
-                            },
-                            color = when {
-                                pinLat != null -> c.green
-                                locationError -> c.red
-                                else -> MaterialTheme.colorScheme.onSurface
-                            },
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (locationError && pinLat == null) {
-                        Text(
-                            text = "Please pin the school location on the map before saving.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.red
-                        )
+                        Icon(Icons.Rounded.Close, contentDescription = s.cancel)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (name.isBlank()) return@TextButton
-                    if (pinLat == null || pinLng == null) {
-                        locationError = true
-                        showMapPicker = true
-                        return@TextButton
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("School Name *") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("Area / Address (optional)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = { showMapPicker = true },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        width = 1.5.dp,
+                        color = when {
+                            pinLat != null -> c.green
+                            locationError -> c.red
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("school_pick_map_button")
+                ) {
+                    Icon(
+                        imageVector = if (pinLat != null) Icons.Rounded.CheckCircle else Icons.Rounded.Map,
+                        contentDescription = null,
+                        tint = when {
+                            pinLat != null -> c.green
+                            locationError -> c.red
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = if (pinLat != null && pinLng != null) {
+                            String.format(Locale.US, "Location Set (%.4f, %.4f)", pinLat, pinLng)
+                        } else {
+                            "Set School Location on Map *"
+                        },
+                        color = when {
+                            pinLat != null -> c.green
+                            locationError -> c.red
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (locationError && pinLat == null) {
+                    Text(
+                        text = "Please pin the school location on the map before saving.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.red
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            showAddDialog = false
+                            editingSchool = null
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(0.4f).height(52.dp)
+                    ) {
+                        Text(s.cancel, fontWeight = FontWeight.Bold)
                     }
-                    SoundEffectsManager.playSave(soundOn)
-                    onSaveSchool(name, address, target, pinLat, pinLng)
-                    showAddDialog = false
-                    editingSchool = null
-                }) { Text(s.save, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showAddDialog = false
-                    editingSchool = null
-                }) { Text(s.cancel) }
+                    BigPrimaryButton(
+                        text = s.save,
+                        icon = Icons.Rounded.CheckCircle,
+                        enabled = name.isNotBlank(),
+                        onClick = {
+                            if (name.isBlank()) return@BigPrimaryButton
+                            if (pinLat == null || pinLng == null) {
+                                locationError = true
+                                showMapPicker = true
+                                return@BigPrimaryButton
+                            }
+                            SoundEffectsManager.playSave(soundOn)
+                            onSaveSchool(name, address, target, pinLat, pinLng)
+                            showAddDialog = false
+                            editingSchool = null
+                        },
+                        modifier = Modifier.weight(0.6f)
+                    )
+                }
             }
-        )
+        }
 
         if (showMapPicker) {
             MapLocationPickerDialog(

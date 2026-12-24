@@ -91,6 +91,7 @@ import com.example.ui.components.AnimatedAutoEmptyState
 import com.example.ui.components.AnimatedMoneyText
 import com.example.ui.components.CurvedHeroWaveHeader
 import com.example.ui.components.DriverProfileEditDialog
+import com.example.ui.components.LiveAnnouncementBanner
 import com.example.ui.components.PastelKpiCard
 import com.example.ui.components.QuickActionPastelTile
 import com.example.ui.components.StaggeredReveal
@@ -133,7 +134,9 @@ fun HomeScreen(
     onOpenSyncSheet: () -> Unit = onSyncNow,
     customAppName: String = "",
     onSaveCustomAppName: (String) -> Unit = {},
-    activePlanName: String = ""
+    activePlanName: String = "",
+    announcementText: String = "",
+    hasPendingSubscriptionPayment: Boolean = false
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -283,12 +286,14 @@ fun HomeScreen(
                         ) {
                             Box(modifier = Modifier.size(60.dp)) {
                                 Image(
-                                    painter = painterResource(R.drawable.img_driver_avatar_1797938752188),
+                                    painter = painterResource(R.drawable.dvr),
                                     contentDescription = s.profileTitle,
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .clip(CircleShape)
+                                        .background(c.accentSoft)
                                 )
                                 Box(
                                     modifier = Modifier
@@ -356,6 +361,7 @@ fun HomeScreen(
 
                             val pillBg = when {
                                 subscriptionEval.isReadOnly -> c.redBg
+                                subscriptionEval.isTrial && hasPendingSubscriptionPayment -> c.amberBg
                                 subscriptionEval.isTrial -> c.amberBg
                                 else -> c.greenBg
                             }
@@ -366,7 +372,9 @@ fun HomeScreen(
                             }
                             val pillLabel = when {
                                 subscriptionEval.isReadOnly -> "Expired"
+                                subscriptionEval.isTrial && hasPendingSubscriptionPayment -> "Pending"
                                 subscriptionEval.isTrial -> "Trial"
+                                activePlanName.isNotBlank() -> activePlanName.trim()
                                 else -> "Active"
                             }
                             Surface(
@@ -406,6 +414,11 @@ fun HomeScreen(
                         .offset(y = (-22).dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // Live DB-driven Announcement Banner (from Settings Studio)
+                    if (announcementText.isNotBlank()) {
+                        LiveAnnouncementBanner(text = announcementText)
+                    }
+
                     // Urgent Renewal Banner (shown only when expired, grace, or expiring soon)
                     val showUrgentBanner = subscriptionEval.isReadOnly ||
                         subscriptionEval.status.name == "GRACE" ||

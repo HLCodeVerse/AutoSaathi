@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -55,8 +56,8 @@ data class BottomNavItemData(
 )
 
 /**
- * Clean flat bottom navigation bar inspired by the reference mockups,
- * featuring an animated top indicator line and active theme colors.
+ * Refined modern bottom navigation bar with sliding capsule indicator pill,
+ * crisp iconography, and full WindowInsets.navigationBars protection.
  */
 @Composable
 fun AutoSaathiBottomBar(
@@ -68,13 +69,13 @@ fun AutoSaathiBottomBar(
     val c = LocalSchoolAutoColors.current
     val reduced = LocalReducedMotion.current
     val safeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
-    val activeTint = if (c.heroBanner == c.accent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
-    val indicatorColor = if (c.heroBanner == c.accent) c.accent else c.heroBanner
+    val activeTint = c.navBarActiveContent
+    val pillColor = c.navBarIndicator
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = c.navBarBg,
-        shadowElevation = if (c.isDark) 0.dp else 10.dp
+        shadowElevation = if (c.isDark) 0.dp else 12.dp
     ) {
         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
             HorizontalDivider(
@@ -84,43 +85,51 @@ fun AutoSaathiBottomBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(70.dp)
+                    .height(72.dp)
             ) {
-                val itemWidth = maxWidth / items.size.coerceAtLeast(1)
-                val barWidth = (itemWidth - 20.dp).coerceAtLeast(36.dp)
-                val targetOffset = itemWidth * safeIndex + (itemWidth - barWidth) / 2
+                val horizontalPad = 8.dp
+                val usableWidth = maxWidth - horizontalPad * 2
+                val itemWidth = usableWidth / items.size.coerceAtLeast(1)
+                val pillWidth = (itemWidth - 12.dp).coerceIn(44.dp, 68.dp)
+                val pillTargetOffset = horizontalPad + itemWidth * safeIndex + (itemWidth - pillWidth) / 2
 
-                val animatedOffset by animateDpAsState(
-                    targetValue = targetOffset,
+                val animatedPillOffset by animateDpAsState(
+                    targetValue = pillTargetOffset,
                     animationSpec = if (reduced) tween(0) else spring(
-                        dampingRatio = 0.85f,
+                        dampingRatio = 0.78f,
                         stiffness = Spring.StiffnessMediumLow
                     ),
-                    label = "navSlideLine"
+                    label = "navPillSlide"
                 )
 
-                // Crisp top active indicator bar matching the reference mockups
+                // Sliding M3-expressive active capsule behind icon
                 Box(
                     modifier = Modifier
-                        .offset(x = animatedOffset, y = 0.dp)
-                        .width(barWidth)
-                        .height(3.5.dp)
-                        .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
-                        .background(indicatorColor)
+                        .offset(x = animatedPillOffset, y = 10.dp)
+                        .width(pillWidth)
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(pillColor)
                 )
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                        .padding(horizontal = horizontalPad, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     items.forEachIndexed { index, item ->
                         val selected = index == safeIndex
-                        val contentColor by animateColorAsState(
+                        val iconTint by animateColorAsState(
                             targetValue = if (selected) activeTint else c.navBarInactiveContent,
                             animationSpec = tween(if (reduced) 0 else 180),
                             label = "navIconColor"
+                        )
+                        val labelTint by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.onSurface else c.navBarInactiveContent,
+                            animationSpec = tween(if (reduced) 0 else 180),
+                            label = "navLabelColor"
                         )
                         val iconScale by animateFloatAsState(
                             targetValue = if (selected) 1.08f else 1f,
@@ -143,29 +152,34 @@ fun AutoSaathiBottomBar(
                                     onClick = { onSelect(index) }
                                 )
                                 .testTag(item.tag),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Spacer(Modifier.height(4.dp))
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = item.label,
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .size(25.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
-                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier.height(30.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                    contentDescription = item.label,
+                                    tint = iconTint,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
                             Text(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     lineHeight = 14.sp
                                 ),
-                                color = contentColor,
+                                color = labelTint,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

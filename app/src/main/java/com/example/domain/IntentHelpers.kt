@@ -201,4 +201,25 @@ object IntentHelpers {
         } ?: return null
         target.absolutePath
     }.getOrNull()
+
+    fun openExternalUrl(context: Context, rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "https" && scheme != "http") {
+            Toast.makeText(context, "Invalid link URL", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrElse {
+            Toast.makeText(context, "No browser app available", Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
 }

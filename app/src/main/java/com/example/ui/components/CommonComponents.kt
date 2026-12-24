@@ -16,7 +16,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -515,6 +519,7 @@ fun LanguageSelectorChips(
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 private data class Quint<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DriverProfileEditDialog(
     currentName: String,
@@ -536,112 +541,128 @@ fun DriverProfileEditDialog(
 
     val previewBrand = customAppName.trim().ifBlank { "AutoSaathi" }
     val previewDriver = name.trim().ifBlank { "Driver Name" }
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    androidx.compose.material3.AlertDialog(
+    androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Text(
                 text = "Edit Profile & Branding",
-                style = MaterialTheme.typography.headlineSmall
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                androidx.compose.material3.OutlinedTextField(
-                    value = customAppName,
-                    onValueChange = { customAppName = it.take(32) },
-                    label = { Text("Business / App Display Name") },
-                    placeholder = { Text("e.g. Maa Tarini Auto Service") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Receipt / PDF / QR Preview",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "$previewBrand • $previewDriver • AutoSaathi",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                androidx.compose.material3.OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Driver Name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '+' }.take(13) },
-                    label = { Text("Phone Number") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = vehicleNo,
-                    onValueChange = { vehicleNo = it.uppercase() },
-                    label = { Text("Auto / Vehicle No. (e.g. OD02AB1234)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = upiId,
-                    onValueChange = {
-                        upiId = it.trim()
-                        upiError = false
-                    },
-                    label = { Text("UPI ID (for fee QR, e.g. name@ybl)") },
-                    isError = upiError,
-                    supportingText = if (upiError) {
-                        { Text("Enter a valid UPI ID like name@bank") }
-                    } else null,
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(
-                onClick = {
-                    val trimmedUpi = upiId.trim()
-                    if (trimmedUpi.isNotBlank() && !MoneyAndDates.isValidUpiId(trimmedUpi)) {
-                        upiError = true
-                        return@TextButton
-                    }
-                    onSaveCustomAppName(customAppName.trim())
-                    onSave(name.trim(), phone.trim(), vehicleNo.trim(), trimmedUpi)
-                    onDismiss()
-                }
+            androidx.compose.material3.OutlinedTextField(
+                value = customAppName,
+                onValueChange = { customAppName = it.take(32) },
+                label = { Text("Business / App Display Name") },
+                placeholder = { Text("e.g. Maa Tarini Auto Service") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(s.save, fontWeight = FontWeight.Bold)
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Receipt / PDF / QR Preview",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "$previewBrand • $previewDriver • AutoSaathi",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-        },
-        dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) {
-                Text(s.cancel)
+            androidx.compose.material3.OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Driver Name") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '+' }.take(13) },
+                label = { Text("Phone Number") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = vehicleNo,
+                onValueChange = { vehicleNo = it.uppercase() },
+                label = { Text("Auto / Vehicle No. (e.g. OD02AB1234)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            androidx.compose.material3.OutlinedTextField(
+                value = upiId,
+                onValueChange = {
+                    upiId = it.trim()
+                    upiError = false
+                },
+                label = { Text("UPI ID (for fee QR, e.g. name@ybl)") },
+                isError = upiError,
+                supportingText = if (upiError) {
+                    { Text("Enter a valid UPI ID like name@bank") }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(0.4f).height(52.dp)
+                ) {
+                    Text(s.cancel, fontWeight = FontWeight.Bold)
+                }
+                BigPrimaryButton(
+                    text = s.save,
+                    onClick = {
+                        val trimmedUpi = upiId.trim()
+                        if (trimmedUpi.isNotBlank() && !MoneyAndDates.isValidUpiId(trimmedUpi)) {
+                            upiError = true
+                            return@BigPrimaryButton
+                        }
+                        onSaveCustomAppName(customAppName.trim())
+                        onSave(name.trim(), phone.trim(), vehicleNo.trim(), trimmedUpi)
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(0.6f)
+                )
             }
         }
-    )
+    }
 }
+
 

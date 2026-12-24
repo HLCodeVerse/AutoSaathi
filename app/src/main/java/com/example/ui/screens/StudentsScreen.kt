@@ -76,8 +76,7 @@ import com.example.domain.IntentHelpers
 import com.example.domain.MoneyAndDates
 import com.example.domain.SubscriptionEvaluation
 import com.example.ui.components.AnimatedAutoEmptyState
-import com.example.ui.components.CurvedHeroWaveHeader
-import com.example.ui.components.HeroPillButton
+import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.PastelKpiCard
 import com.example.ui.components.StaggeredReveal
 import com.example.ui.components.SubscriptionReadOnlyBanner
@@ -185,20 +184,39 @@ fun StudentsScreen(
             contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Curved Hero Wave Header matching reference mockup (current theme colors!)
+            // 1. Clean Editorial Top Bar (distinct from Home's curved brand hero)
             item {
-                CurvedHeroWaveHeader(
-                    tagline = "Your School Ride Partner",
-                    screenTitle = s.navStudents,
-                    screenSubtitle = "Manage your students easily",
-                    screenIcon = Icons.Rounded.Group,
-                    extraBottomPadding = 32.dp,
-                    trailingActions = {
-                        HeroPillButton(
-                            text = s.schools,
-                            icon = Icons.Rounded.School,
-                            onClick = onOpenSchools
-                        )
+                EditorialTopBar(
+                    title = s.navStudents,
+                    subtitle = "$activeCount active • $inactiveCount on hold",
+                    countBadge = "$totalStudents",
+                    trailing = {
+                        Surface(
+                            onClick = onOpenSchools,
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, c.cardBorder),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.School,
+                                    contentDescription = s.schools,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = s.schools,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 )
             }

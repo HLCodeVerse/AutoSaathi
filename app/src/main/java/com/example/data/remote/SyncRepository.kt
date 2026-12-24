@@ -305,13 +305,17 @@ class SyncRepository(
 
         // Driver subscription & payment history require an authenticated session
         if (client.auth.currentSessionOrNull() != null) {
+            var remoteSubPlanCode = ""
             runCatching {
                 val subs = client.from("subscriptions").select {
                     filter { eq("driver_id", driverId) }
                 }.decodeList<RemoteSubscription>()
                 subs.firstOrNull()?.let {
                     dao.upsertSubscription(it.toEntity())
-                    if (it.planCode.isNotBlank()) prefs.setActivePlanCode(it.planCode)
+                    remoteSubPlanCode = it.planCode.trim()
+                    if (remoteSubPlanCode.isNotBlank() && !remoteSubPlanCode.equals("trial", ignoreCase = true)) {
+                        prefs.setActivePlanCode(remoteSubPlanCode)
+                    }
                 }
             }
 
@@ -326,9 +330,13 @@ class SyncRepository(
                         .filter { it.status.equals("approved", ignoreCase = true) }
                         .maxByOrNull { it.reviewedAtMs ?: it.submittedAtMs }
                     if (latestApproved != null && latestApproved.planCode.isNotBlank()) {
-                        val currentActive = prefs.current().activePlanCode
-                        if (currentActive.isBlank() || currentActive.equals("trial", ignoreCase = true)) {
+                        if (remoteSubPlanCode.isBlank() || remoteSubPlanCode.equals("trial", ignoreCase = true)) {
                             prefs.setActivePlanCode(latestApproved.planCode)
+                        } else {
+                            val currentActive = prefs.current().activePlanCode
+                            if (currentActive.isBlank() || currentActive.equals("trial", ignoreCase = true)) {
+                                prefs.setActivePlanCode(latestApproved.planCode)
+                            }
                         }
                     }
                 }

@@ -221,6 +221,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _lastUndoAttendance = MutableStateFlow<UndoAttendanceAction?>(null)
     val lastUndoAttendance: StateFlow<UndoAttendanceAction?> = _lastUndoAttendance.asStateFlow()
+    private var undoDismissJob: kotlinx.coroutines.Job? = null
 
     private val driverIdFlow = prefs.flatMapLatest { p -> flowOf(p.driverId) }
 
@@ -348,6 +349,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isOnline = online
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SyncStatusState())
+
+    val hasPendingSubscriptionPayment: StateFlow<Boolean> = combine(subscriptionPayments) { arrays ->
+        arrays[0].any { it.status.equals("pending", ignoreCase = true) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val subscriptionEval: StateFlow<SubscriptionEvaluation> = combine(
         subscription, planConfig, prefs, subscriptionPayments
@@ -1175,12 +1180,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val prev = repo.markAttendance(driverId, student.id, date, trip, status)
             _lastUndoAttendance.value = UndoAttendanceAction(prev, driverId, student.id, student.name, date, trip)
+            undoDismissJob?.cancel()
+            undoDismissJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(3500L)
+                _lastUndoAttendance.value = null
+            }
             SyncWorker.enqueueImmediate(app)
         }
     }
 
+    fun dismissUndoAttendance() {
+        undoDismissJob?.cancel()
+        _lastUndoAttendance.value = null
+    }
+
     fun undoLastAttendance() {
         val action = _lastUndoAttendance.value ?: return
+        undoDismissJob?.cancel()
         viewModelScope.launch {
             repo.restoreAttendanceSnapshot(action.snapshot, action.driverId, action.studentId, action.date, action.trip)
             _lastUndoAttendance.value = null

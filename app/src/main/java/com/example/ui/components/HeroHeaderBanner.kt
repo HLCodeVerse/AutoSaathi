@@ -16,10 +16,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,8 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -46,8 +53,185 @@ import com.example.R
 import com.example.ui.theme.LocalSchoolAutoColors
 
 /**
- * Reusable curved hero wave header inspired by the reference design,
- * strictly rendered with the app's active Theme.kt colors (never hardcoded blue).
+ * Clean, airy editorial top bar for secondary and tab screens (Students, Attendance, Fees, More, Schools, etc.).
+ * Keeps every screen distinctive and spacious instead of repeating a heavy hero banner everywhere.
+ */
+@Composable
+fun EditorialTopBar(
+    title: String,
+    subtitle: String? = null,
+    countBadge: String? = null,
+    onBack: (() -> Unit)? = null,
+    showBrandDot: Boolean = false,
+    trailing: (@Composable RowScope.() -> Unit)? = null
+) {
+    val c = LocalSchoolAutoColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(
+                    start = if (onBack != null) 4.dp else 18.dp,
+                    end = 14.dp,
+                    top = 10.dp,
+                    bottom = 10.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (showBrandDot) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(c.accent)
+                        )
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.5).sp
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!countBadge.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = c.accentSoft,
+                            border = BorderStroke(1.dp, c.accentBorder)
+                        ) {
+                            Text(
+                                text = countBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (trailing != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    content = trailing
+                )
+            }
+        }
+        HorizontalDivider(
+            thickness = 0.8.dp,
+            color = c.cardBorder.copy(alpha = 0.65f)
+        )
+    }
+}
+
+/**
+ * Compact signature section header with optional right action link.
+ */
+@Composable
+fun StudioSectionHeader(
+    title: String,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+    icon: ImageVector? = null,
+    iconTint: Color = LocalSchoolAutoColors.current.accent,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(iconTint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+        if (actionText != null && onAction != null) {
+            Surface(
+                onClick = onAction,
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Transparent
+            ) {
+                Text(
+                    text = actionText,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Signature curved hero header used on Home (and optionally compactly on sub-headers).
+ * Enhanced with layered gradient depth, subtle route-dash motif, and crisp typography.
  */
 @Composable
 fun CurvedHeroWaveHeader(
@@ -69,32 +253,171 @@ fun CurvedHeroWaveHeader(
     val waveOverlay = fgColor.copy(alpha = if (c.isDark) 0.08f else 0.07f)
     val softSurface = MaterialTheme.colorScheme.background
 
+    // For non-Home screens that still call CurvedHeroWaveHeader with a screenTitle,
+    // render a sleek compact tinted banner so screens feel distinct and breathe!
+    if (!screenTitle.isNullOrBlank()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val w = size.width
+                val h = size.height
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(bgColor, bgColor.copy(alpha = 0.92f))
+                    )
+                )
+                drawCircle(
+                    color = waveOverlay,
+                    radius = w * 0.30f,
+                    center = Offset(w * 0.95f, h * 0.10f)
+                )
+                // Crisp subtle dashed road accent along top right
+                drawLine(
+                    color = fgColor.copy(alpha = 0.10f),
+                    start = Offset(w * 0.55f, h * 0.80f),
+                    end = Offset(w * 0.95f, h * 0.80f),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f), 0f)
+                )
+                val scoop = Path().apply {
+                    moveTo(0f, h - 18.dp.toPx())
+                    quadraticTo(w * 0.5f, h + 10.dp.toPx(), w, h - 18.dp.toPx())
+                    lineTo(w, h + 2f)
+                    lineTo(0f, h + 2f)
+                    close()
+                }
+                drawPath(path = scoop, color = softSurface)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = extraBottomPadding.coerceAtMost(24.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (screenIcon != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(fgColor.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = screenIcon,
+                            contentDescription = null,
+                            tint = fgColor,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = screenTitle,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        color = fgColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!screenSubtitle.isNullOrBlank()) {
+                        Text(
+                            text = screenSubtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = fgColor.copy(alpha = 0.80f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (onBadgeClick != null && badgeIcon != null) {
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Surface(
+                            onClick = onBadgeClick,
+                            shape = CircleShape,
+                            color = fgColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, fgColor.copy(alpha = 0.18f)),
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = badgeIcon,
+                                    contentDescription = badgeContentDescription,
+                                    tint = fgColor,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                        if (badgeCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-2).dp, y = 2.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(c.red),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (badgeCount > 9) "9+" else badgeCount.toString(),
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+                if (trailingActions != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        content = trailingActions
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    // Full Home Brand Hero Wave Banner
     Box(modifier = Modifier.fillMaxWidth()) {
-        // Curved background wave canvas matching active theme heroBanner
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-        ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
-            drawRect(color = bgColor)
-
-            // Decorative subtle curved wave arcs inside hero banner
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(bgColor, bgColor.copy(alpha = 0.94f))
+                )
+            )
+            // Soft geometric atmosphere orbs
             drawCircle(
                 color = waveOverlay,
-                radius = w * 0.42f,
-                center = Offset(w * 0.88f, h * 0.14f)
+                radius = w * 0.44f,
+                center = Offset(w * 0.90f, h * 0.10f)
             )
             drawCircle(
                 color = waveOverlay,
                 radius = w * 0.28f,
-                center = Offset(w * 0.12f, h * 0.88f)
+                center = Offset(w * 0.08f, h * 0.85f)
             )
-
-            // Crisp bottom concave wave scoop blending seamlessly into screen background
+            // Subtle curved road dash motif across mid-right
+            drawLine(
+                color = fgColor.copy(alpha = 0.10f),
+                start = Offset(w * 0.08f, h * 0.72f),
+                end = Offset(w * 0.92f, h * 0.72f),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 14f), 0f)
+            )
+            // Crisp bottom concave wave scoop
             val scoop = Path().apply {
-                moveTo(0f, h - 26.dp.toPx())
-                quadraticTo(w * 0.5f, h + 18.dp.toPx(), w, h - 26.dp.toPx())
+                moveTo(0f, h - 24.dp.toPx())
+                quadraticTo(w * 0.5f, h + 16.dp.toPx(), w, h - 24.dp.toPx())
                 lineTo(w, h + 2f)
                 lineTo(0f, h + 2f)
                 close()
@@ -105,19 +428,19 @@ fun CurvedHeroWaveHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = extraBottomPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = extraBottomPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Brand Row: Auto Illustration + Brand Name + Right Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = fgColor.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, fgColor.copy(alpha = 0.16f)),
+                    shape = RoundedCornerShape(15.dp),
+                    color = fgColor.copy(alpha = 0.10f),
+                    border = BorderStroke(1.5.dp, fgColor.copy(alpha = 0.18f)),
                     modifier = Modifier.size(46.dp)
                 ) {
                     Image(
@@ -128,7 +451,7 @@ fun CurvedHeroWaveHeader(
                     )
                 }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
                     val splitIdx = if (brandName.equals("AutoSaathi", ignoreCase = true)) 4 else -1
                     val titleText = if (splitIdx > 0) {
                         buildAnnotatedString {
@@ -137,7 +460,7 @@ fun CurvedHeroWaveHeader(
                             }
                             withStyle(
                                 SpanStyle(
-                                    color = if (c.heroBanner == c.accent) fgColor.copy(alpha = 0.85f) else c.accent,
+                                    color = if (c.heroBanner == c.accent) fgColor.copy(alpha = 0.80f) else c.accent,
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             ) {
@@ -153,9 +476,9 @@ fun CurvedHeroWaveHeader(
                     }
                     Text(
                         text = titleText,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 21.sp,
-                            letterSpacing = (-0.4).sp
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 22.sp,
+                            letterSpacing = (-0.5).sp
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -163,7 +486,7 @@ fun CurvedHeroWaveHeader(
                     Text(
                         text = tagline,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = fgColor.copy(alpha = 0.82f),
+                        color = fgColor.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -176,14 +499,14 @@ fun CurvedHeroWaveHeader(
                             shape = CircleShape,
                             color = fgColor.copy(alpha = 0.14f),
                             border = BorderStroke(1.dp, fgColor.copy(alpha = 0.18f)),
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = badgeIcon,
                                     contentDescription = badgeContentDescription,
                                     tint = fgColor,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -217,56 +540,12 @@ fun CurvedHeroWaveHeader(
                     )
                 }
             }
-
-            // Optional Secondary Screen Title Row (Students / Attendance / Fees / More)
-            if (!screenTitle.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (screenIcon != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(fgColor.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = screenIcon,
-                                contentDescription = null,
-                                tint = fgColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = screenTitle,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = fgColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!screenSubtitle.isNullOrBlank()) {
-                            Text(
-                                text = screenSubtitle,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = fgColor.copy(alpha = 0.82f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }
 
 /**
- * Compact soft pastel KPI card matching the 3-up / 4-up strips in the reference mockups.
+ * Refined pastel KPI tile with crisp tabular numerals and subtle tinted border.
  */
 @Composable
 fun PastelKpiCard(
@@ -284,12 +563,12 @@ fun PastelKpiCard(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Box(
                 modifier = Modifier
                     .size(30.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(tint.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -297,7 +576,7 @@ fun PastelKpiCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
             Text(
@@ -329,7 +608,7 @@ fun PastelKpiCard(
             onClick = onClick,
             shape = RoundedCornerShape(18.dp),
             color = background,
-            border = BorderStroke(1.dp, tint.copy(alpha = 0.16f)),
+            border = BorderStroke(1.dp, tint.copy(alpha = 0.18f)),
             modifier = modifier
         ) {
             content()
@@ -338,7 +617,7 @@ fun PastelKpiCard(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = background,
-            border = BorderStroke(1.dp, tint.copy(alpha = 0.16f)),
+            border = BorderStroke(1.dp, tint.copy(alpha = 0.18f)),
             modifier = modifier
         ) {
             content()
@@ -347,7 +626,7 @@ fun PastelKpiCard(
 }
 
 /**
- * Centered icon-above-label pastel card for Home's 3x2 Quick Actions grid.
+ * Crisp icon-in-badge tile for Quick Actions grids.
  */
 @Composable
 fun QuickActionPastelTile(
@@ -362,8 +641,8 @@ fun QuickActionPastelTile(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = background,
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.14f)),
-        modifier = modifier.height(84.dp)
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.16f)),
+        modifier = modifier.height(82.dp)
     ) {
         Column(
             modifier = Modifier
@@ -372,12 +651,20 @@ fun QuickActionPastelTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(26.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(tint.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = label,

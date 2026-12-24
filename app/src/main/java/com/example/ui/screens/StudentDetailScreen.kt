@@ -94,6 +94,7 @@ import com.example.domain.TemplateType
 import com.example.domain.TripType
 import com.example.ui.MainViewModel
 import com.example.ui.components.AutoSaathiCard
+import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalSchoolAutoColors
@@ -236,53 +237,56 @@ fun StudentDetailScreen(
         }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Top bar
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+        EditorialTopBar(
+            title = student.name,
+            subtitle = listOfNotNull(
+                student.studentClass.takeIf { it.isNotBlank() },
+                school?.name?.takeIf { it.isNotBlank() }
+            ).joinToString(" • ").ifBlank { "Student profile & records" },
+            onBack = onBack,
+            trailing = {
+                if (!subscriptionEval.isReadOnly) {
                     IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("student_detail_back")
+                        onClick = { showEdit = true },
+                        modifier = Modifier.testTag("student_detail_edit")
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.backStep)
-                    }
-                    Text(
-                        text = "Student Details",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!subscriptionEval.isReadOnly) {
-                        IconButton(
-                            onClick = { showEdit = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("student_detail_edit")
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, c.cardBorder),
+                            modifier = Modifier.size(38.dp)
                         ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = s.edit)
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Edit,
+                                    contentDescription = s.edit,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
 
             // 1. Hero Profile Card
             item {
@@ -985,6 +989,7 @@ fun StudentDetailScreen(
                     }
                 }
             }
+        }
         }
     }
 

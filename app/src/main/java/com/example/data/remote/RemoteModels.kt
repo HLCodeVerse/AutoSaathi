@@ -303,8 +303,30 @@ data class RemotePickupLocation(
     @SerialName("is_active") val isActive: Boolean = true
 )
 
-private fun parseIsoToMs(iso: String?): Long? = iso?.let {
-    runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
+private fun parseIsoToMs(iso: String?): Long? {
+    val raw = iso?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    raw.toLongOrNull()?.let { num ->
+        return if (num in 1_000_000_000L..99_999_999_999L) num * 1000L else num
+    }
+    runCatching { return Instant.parse(raw).toEpochMilli() }
+    val normalized = raw
+        .replace(' ', 'T')
+        .let { s ->
+            when {
+                s.endsWith("+00") -> "${s}:00"
+                s.endsWith("-00") -> "${s}:00"
+                Regex("[+-]\\d{2}$").containsMatchIn(s) -> "$s:00"
+                else -> s
+            }
+        }
+    runCatching { return java.time.OffsetDateTime.parse(normalized).toInstant().toEpochMilli() }
+    runCatching {
+        return java.time.LocalDate.parse(normalized.take(10))
+            .atTime(23, 59, 59)
+            .toInstant(java.time.ZoneOffset.UTC)
+            .toEpochMilli()
+    }
+    return null
 }
 
 // --- Mappers ---

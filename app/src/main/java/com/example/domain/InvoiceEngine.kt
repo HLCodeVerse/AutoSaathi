@@ -60,8 +60,9 @@ object InvoiceEngine {
 
     /**
      * Computes the billable fee amount for a student according to their billing mode:
-     * - Registration Date mode always bills a full cycle starting from the join-date anniversary (pro-rated only if student leaves mid-cycle).
-     * - Calendar Month mode pro-rates for mid-month join or leave.
+     * - Both modes bill the full [monthlyFeePaise] when a student joins/is added during the month,
+     *   preventing unexpected partial dues (e.g. ₹97 instead of ₹500).
+     * - Pro-rates only when the student explicitly has a [leaveDateIso] before the cycle/month ends.
      */
     fun computeDueAmountForModePaise(
         monthlyFeePaise: Long,
@@ -71,15 +72,23 @@ object InvoiceEngine {
         mode: BillingCycleMode
     ): Long {
         if (monthlyFeePaise <= 0L) return 0L
-        if (mode == BillingCycleMode.CALENDAR_MONTH) {
-            return computeProRataAmountPaise(monthlyFeePaise, monthIso, joinDateIso, leaveDateIso)
-        }
-        val cycle = computeBillingCycle(monthIso, joinDateIso, mode)
         val leaveDate = leaveDateIso?.takeIf { it.isNotBlank() }?.let {
             runCatching { LocalDate.parse(it) }.getOrNull()
         }
+        val cycle = computeBillingCycle(monthIso, joinDateIso, mode)
         val joinDate = runCatching { LocalDate.parse(joinDateIso) }.getOrNull() ?: cycle.startDate
         if (leaveDate != null && leaveDate.isBefore(cycle.startDate)) return 0L
+        if (mode == BillingCycleMode.CALENDAR_MONTH) {
+            val ym = runCatching { YearMonth.parse(monthIso, monthFmt) }.getOrNull() ?: return monthlyFeePaise
+            if (joinDate.isAfter(ym.atEndOfMonth())) return 0L
+            if (leaveDate != null && leaveDate.isBefore(ym.atEndOfMonth())) {
+                val effectiveStart = if (joinDate.isAfter(ym.atDay(1))) joinDate else ym.atDay(1)
+                val activeDays = (leaveDate.toEpochDay() - effectiveStart.toEpochDay() + 1).coerceAtLeast(0)
+                val rawPaise = (monthlyFeePaise.toDouble() * activeDays / ym.lengthOfMonth().toDouble()).roundToLong()
+                return ((rawPaise + 50L) / 100L) * 100L
+            }
+            return monthlyFeePaise
+        }
         if (joinDate.isAfter(cycle.endDate)) return 0L
         if (leaveDate != null && leaveDate.isBefore(cycle.endDate)) {
             val totalDays = (cycle.endDate.toEpochDay() - cycle.startDate.toEpochDay() + 1).coerceAtLeast(1)

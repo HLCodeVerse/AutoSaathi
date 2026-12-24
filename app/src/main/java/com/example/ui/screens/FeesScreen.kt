@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
@@ -54,6 +56,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -88,8 +92,7 @@ import com.example.ui.components.AnimatedMoneyText
 import com.example.ui.components.AutoSaathiCard
 import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.CheckmarkConfettiOverlay
-import com.example.ui.components.CurvedHeroWaveHeader
-import com.example.ui.components.HeroPillButton
+import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.PercentPill
 import com.example.ui.components.StaggeredReveal
 import com.example.ui.components.StatusPill
@@ -151,19 +154,36 @@ fun FeesScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            CurvedHeroWaveHeader(
-                brandName = customAppName.trim().ifBlank { "AutoSaathi" },
-                tagline = "Monthly Fee Ledger & Receipts",
-                screenTitle = s.navFees,
-                screenSubtitle = "$monthLabel • $collectionPercent% collected",
-                screenIcon = Icons.Rounded.AccountBalanceWallet,
-                extraBottomPadding = 28.dp,
-                trailingActions = {
-                    HeroPillButton(
-                        text = "Remind",
-                        icon = Icons.Rounded.NotificationsActive,
-                        onClick = onOpenReminders
-                    )
+            EditorialTopBar(
+                title = s.navFees,
+                subtitle = "$monthLabel • ${ledger.size} accounts",
+                countBadge = "$collectionPercent%",
+                trailing = {
+                    Surface(
+                        onClick = onOpenReminders,
+                        shape = RoundedCornerShape(999.dp),
+                        color = c.accentSoft,
+                        border = BorderStroke(1.dp, c.accentBorder),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.NotificationsActive,
+                                contentDescription = s.reminders,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Remind",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
                 }
             )
             LazyColumn(
@@ -172,81 +192,119 @@ fun FeesScreen(
                     .align(Alignment.CenterHorizontally)
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
                     SubscriptionReadOnlyBanner(eval = subscriptionEval, onOpenSubscription = onOpenSubscription)
                 }
 
-            // Month Selector
-            item {
-                AutoSaathiCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        IconButton(
-                            onClick = { onSelectMonth(MoneyAndDates.previousMonthIso(selectedMonth)) },
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Icon(Icons.Rounded.ChevronLeft, contentDescription = s.backStep)
-                        }
-                        Text(
-                            text = monthLabel,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        IconButton(
-                            onClick = { onSelectMonth(MoneyAndDates.nextMonthIso(selectedMonth)) },
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = s.nextStep)
-                        }
-                    }
-                }
-            }
-
-            // Collected vs Pending Summary Card
+            // Signature Ink-Dark Treasury Card (Month Stepper + Collected/Pending Split + Progress)
             item {
                 StaggeredReveal(index = 0) {
-                    AutoSaathiCard(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+                    val treasuryDark = if (c.isDark) Color(0xFF1E222B) else Color(0xFF17191F)
+                    val treasuryBottom = if (c.isDark) Color(0xFF13161C) else Color(0xFF232732)
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        color = treasuryDark,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                        shadowElevation = if (c.isDark) 0.dp else 8.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Brush.verticalGradient(listOf(treasuryDark, treasuryBottom)))
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            // Inline Month Switcher
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                IconButton(onClick = { onSelectMonth(MoneyAndDates.previousMonthIso(selectedMonth)) }) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.10f),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.ChevronLeft, contentDescription = s.backStep, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "MONTHLY LEDGER",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White.copy(alpha = 0.55f)
+                                    )
+                                    Text(
+                                        text = monthLabel,
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color.White
+                                    )
+                                }
+                                IconButton(onClick = { onSelectMonth(MoneyAndDates.nextMonthIso(selectedMonth)) }) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.10f),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.ChevronRight, contentDescription = s.nextStep, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Two-column Collected vs Pending Split
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .background(c.greenBg, RoundedCornerShape(16.dp))
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(Color(0xFF0E8A4F).copy(alpha = 0.22f))
                                         .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Text(s.collected, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = c.green)
+                                    Text(
+                                        text = s.collected.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFF7BE8B3)
+                                    )
                                     AnimatedMoneyText(
                                         amountPaise = totalCollected,
-                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = c.green
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color.White
                                     )
                                 }
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .background(c.redBg, RoundedCornerShape(16.dp))
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(Color(0xFFE5484D).copy(alpha = 0.20f))
                                         .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Text(s.pending, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = c.red)
+                                    Text(
+                                        text = s.pending.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFFFFA3A3)
+                                    )
                                     AnimatedMoneyText(
                                         amountPaise = totalDue,
-                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = c.red
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color.White
                                     )
                                 }
                             }
+
                             if (totalBilled > 0L) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -254,16 +312,22 @@ fun FeesScreen(
                                 ) {
                                     AnimatedLinearProgressBar(
                                         fraction = collectionFraction,
-                                        fillColor = if (collectionPercent >= 80) c.green else c.accent,
-                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                        height = 10.dp,
+                                        fillColor = if (collectionPercent >= 80) Color(0xFF34D399) else c.accent,
+                                        trackColor = Color.White.copy(alpha = 0.14f),
+                                        height = 8.dp,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    PercentPill(
-                                        percent = collectionPercent,
-                                        fg = if (collectionPercent >= 80) c.green else if (collectionPercent >= 40) c.amber else c.red,
-                                        bg = if (collectionPercent >= 80) c.greenBg else if (collectionPercent >= 40) c.amberBg else c.redBg
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color.White.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = "$collectionPercent%",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

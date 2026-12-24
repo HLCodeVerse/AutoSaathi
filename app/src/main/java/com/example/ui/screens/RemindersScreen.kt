@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import com.example.domain.QrCardRenderer
 import com.example.domain.SubscriptionEvaluation
 import com.example.domain.TemplateFormatter
 import com.example.domain.TemplateType
+import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.SubscriptionReadOnlyBanner
@@ -126,22 +128,31 @@ fun RemindersScreen(
     val cooldownMs = SupabaseConfig.REMINDER_COOLDOWN_DAYS * 86_400_000L
     val nowMs = MoneyAndDates.nowMs()
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
+    val totalDuePaise = remember(defaulters) { defaulters.sumOf { it.totalDuePaise.coerceAtLeast(0L) } }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        EditorialTopBar(
+            title = s.reminders,
+            subtitle = if (defaulters.isEmpty()) "All fees cleared" else "${MoneyAndDates.formatPaise(totalDuePaise)} pending across queue",
+            countBadge = "${defaulters.size}",
+            onBack = onBack
+        )
+        Box(
             modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                    Text("${s.reminders} (${defaulters.size})", style = MaterialTheme.typography.headlineSmall)
-                }
-            }
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
 
             item {
                 SubscriptionReadOnlyBanner(eval = subscriptionEval, onOpenSubscription = onOpenSubscription)
@@ -308,6 +319,7 @@ fun RemindersScreen(
                     }
                 }
             }
+        }
         }
     }
 }

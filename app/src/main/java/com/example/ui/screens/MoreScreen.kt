@@ -39,6 +39,15 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material.icons.rounded.SystemUpdate
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -88,9 +97,13 @@ import com.example.data.remote.UpdateUiState
 import com.example.domain.SubscriptionEvaluation
 import com.example.domain.SyncStatusState
 import com.example.ui.components.AutoSaathiCard
-import com.example.ui.components.CurvedHeroWaveHeader
 import com.example.ui.components.DriverProfileEditDialog
+import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.StaggeredReveal
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import com.example.domain.IntentHelpers
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalStrings
 
@@ -128,10 +141,21 @@ fun MoreScreen(
     onSaveCustomAppName: (String) -> Unit = {},
     activePlanName: String = "",
     activePlanCode: String = "trial",
-    onReplaySplash: () -> Unit = {}
+    onReplaySplash: () -> Unit = {},
+    ownerName: String = "AutoSaathi",
+    ownerEmail: String = "",
+    ownerPhone: String = "",
+    supportWhatsapp: String = "",
+    supportHours: String = "",
+    privacyPolicyUrl: String = "",
+    termsUrl: String = "",
+    referralBonusDays: Int = 0,
+    hasPendingSubscriptionPayment: Boolean = false
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var showEditProfile by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
@@ -153,13 +177,10 @@ fun MoreScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            CurvedHeroWaveHeader(
-                brandName = customAppName.trim().ifBlank { "AutoSaathi" },
-                tagline = "Profile, Tools & Membership",
-                screenTitle = s.navMore,
-                screenSubtitle = "Manage account, backup & settings",
-                screenIcon = Icons.Rounded.Settings,
-                extraBottomPadding = 28.dp
+            EditorialTopBar(
+                title = s.navMore,
+                subtitle = "Profile, membership & preferences",
+                showBrandDot = true
             )
             LazyColumn(
                 modifier = Modifier
@@ -190,13 +211,14 @@ fun MoreScreen(
                                 modifier = Modifier
                                     .size(58.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                    .background(c.accentSoft),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Image(
-                                    painter = painterResource(R.drawable.img_driver_avatar_1797938752188),
+                                    painter = painterResource(R.drawable.dvr),
                                     contentDescription = s.profileTitle,
                                     contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -246,14 +268,17 @@ fun MoreScreen(
                         isWarning -> c.amberBg
                         else -> MaterialTheme.colorScheme.surface
                     }
+                    val isPendingApproval = !isExpired && subscriptionEval.isTrial && hasPendingSubscriptionPayment
                     val accentColor = when {
                         isExpired -> c.red
+                        isPendingApproval -> c.amber
                         isWarning -> c.amber
                         subscriptionEval.isTrial -> c.blue
                         else -> c.green
                     }
                     val userTypeText = when {
                         isExpired -> "Plan Expired"
+                        isPendingApproval -> "Verification Pending"
                         subscriptionEval.isTrial -> "Trial User"
                         activePlanName.isNotBlank() -> "${activePlanName.trim()} User"
                         activePlanCode.isNotBlank() -> "${activePlanCode.replace('_', ' ').replaceFirstChar { it.uppercase() }} User"
@@ -646,6 +671,111 @@ fun MoreScreen(
                             onClick = { showPasswordDialog = true },
                             modifier = Modifier.testTag("more_change_password_row")
                         )
+                    }
+                }
+            }
+
+            val hasSupportOrLegal = ownerPhone.isNotBlank() ||
+                supportWhatsapp.isNotBlank() ||
+                ownerEmail.isNotBlank() ||
+                privacyPolicyUrl.isNotBlank() ||
+                termsUrl.isNotBlank() ||
+                referralBonusDays > 0
+            if (hasSupportOrLegal) {
+                item {
+                    StaggeredReveal(index = 4) {
+                        GroupedSection(
+                            title = if (supportHours.isNotBlank()) "Support & Legal • $supportHours" else "Support & Legal"
+                        ) {
+                            var addedRow = false
+                            if (referralBonusDays > 0) {
+                                GroupRowItem(
+                                    title = "Referral Bonus Active",
+                                    subtitle = "Earn +$referralBonusDays bonus day(s) per driver referral",
+                                    icon = Icons.Rounded.CardGiftcard,
+                                    tint = c.green,
+                                    tintBg = c.greenBg,
+                                    onClick = onOpenSubscription
+                                )
+                                addedRow = true
+                            }
+                            if (ownerPhone.isNotBlank()) {
+                                if (addedRow) SectionDivider()
+                                GroupRowItem(
+                                    title = "Call Support",
+                                    subtitle = ownerPhone,
+                                    icon = Icons.Rounded.Phone,
+                                    tint = c.green,
+                                    tintBg = c.greenBg,
+                                    onClick = { IntentHelpers.openDialer(context, ownerPhone) }
+                                )
+                                addedRow = true
+                            }
+                            if (supportWhatsapp.isNotBlank()) {
+                                if (addedRow) SectionDivider()
+                                GroupRowItem(
+                                    title = "WhatsApp Support",
+                                    subtitle = supportWhatsapp,
+                                    icon = Icons.Rounded.Chat,
+                                    tint = c.green,
+                                    tintBg = c.greenBg,
+                                    onClick = {
+                                        IntentHelpers.openWhatsAppDraft(
+                                            context,
+                                            supportWhatsapp,
+                                            "Hello ${ownerName.ifBlank { "AutoSaathi" }}, I need support with AutoSaathi."
+                                        )
+                                    }
+                                )
+                                addedRow = true
+                            }
+                            if (ownerEmail.isNotBlank()) {
+                                if (addedRow) SectionDivider()
+                                GroupRowItem(
+                                    title = "Email Support",
+                                    subtitle = ownerEmail,
+                                    icon = Icons.Rounded.Email,
+                                    tint = c.blue,
+                                    tintBg = c.blueBg,
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$ownerEmail")).apply {
+                                                    putExtra(Intent.EXTRA_SUBJECT, "AutoSaathi Support")
+                                                }
+                                            )
+                                        }.onFailure {
+                                            clipboard.setText(AnnotatedString(ownerEmail))
+                                            Toast.makeText(context, "Email copied: $ownerEmail", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+                                addedRow = true
+                            }
+                            if (privacyPolicyUrl.isNotBlank()) {
+                                if (addedRow) SectionDivider()
+                                GroupRowItem(
+                                    title = "Privacy Policy",
+                                    subtitle = "View privacy & data policy",
+                                    icon = Icons.Rounded.Policy,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tintBg = MaterialTheme.colorScheme.primaryContainer,
+                                    onClick = { IntentHelpers.openExternalUrl(context, privacyPolicyUrl) }
+                                )
+                                addedRow = true
+                            }
+                            if (termsUrl.isNotBlank()) {
+                                if (addedRow) SectionDivider()
+                                GroupRowItem(
+                                    title = "Terms of Service",
+                                    subtitle = "View subscription & usage terms",
+                                    icon = Icons.Rounded.Description,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tintBg = MaterialTheme.colorScheme.primaryContainer,
+                                    onClick = { IntentHelpers.openExternalUrl(context, termsUrl) }
+                                )
+                            }
+                        }
                     }
                 }
             }

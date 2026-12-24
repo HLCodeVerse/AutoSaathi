@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,15 +44,19 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TableView
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +94,7 @@ import com.example.ui.components.BouncyCard
 import com.example.ui.components.ChartSlice
 import com.example.ui.components.DayBarPoint
 import com.example.ui.components.DonutBreakdownChart
+import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.IncomeExpenseBarChart
 import com.example.ui.components.StaggeredReveal
@@ -146,22 +153,30 @@ fun ExpensesScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        EditorialTopBar(
+            title = s.expensesAndProfit,
+            subtitle = MoneyAndDates.formatMonthLabel(selectedMonth),
+            countBadge = "${monthExpenses.size}",
+            onBack = onBack
+        )
+        Box(
             modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                    Text(s.expensesAndProfit, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                }
-            }
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             item { SubscriptionReadOnlyBanner(eval = subscriptionEval, onOpenSubscription = onOpenSubscription) }
 
             // Animated Profit Hero Card
@@ -314,6 +329,7 @@ fun ExpensesScreen(
             }
             item { Spacer(Modifier.height(14.dp)) }
         }
+        }
     }
 
     if (showAdd) {
@@ -328,7 +344,7 @@ fun ExpensesScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ModernAddExpenseDialog(
     onDismiss: () -> Unit,
@@ -347,34 +363,49 @@ private fun ModernAddExpenseDialog(
     var selectedDate by remember { mutableStateOf(today) }
 
     val quickAmounts = listOf(100, 200, 500, 1000, 2000)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(26.dp),
-        title = {
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val (_, icon, col) = expenseCategoryMeta(cat)
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(44.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(col.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(icon, contentDescription = null, tint = col)
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(s.addExpense, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold))
-                    Text("Pick category & enter ₹ amount", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Pick category & enter ₹ amount", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        },
-        text = {
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = c.cardBorder)
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Big Visual Category Icon Tiles
@@ -487,23 +518,38 @@ private fun ModernAddExpenseDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-        },
-        confirmButton = {
-            BigPrimaryButton(
-                text = s.save,
-                onClick = {
-                    val paise = MoneyAndDates.rupeesInputToPaise(amtText) ?: 0L
-                    if (paise > 0L) {
-                        onSave(selectedDate, cat, paise, note)
-                    }
-                },
-                modifier = Modifier.testTag("expense_save_button")
-            )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(s.cancel) }
+            HorizontalDivider(color = c.cardBorder)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(0.4f)
+                        .height(52.dp)
+                ) {
+                    Text(s.cancel, fontWeight = FontWeight.Bold)
+                }
+                BigPrimaryButton(
+                    text = s.save,
+                    onClick = {
+                        val paise = MoneyAndDates.rupeesInputToPaise(amtText) ?: 0L
+                        if (paise > 0L) {
+                            onSave(selectedDate, cat, paise, note)
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(0.6f)
+                        .testTag("expense_save_button")
+                )
+            }
         }
-    )
+    }
 }
 
 fun buildLast7DaysPoints(
@@ -575,22 +621,29 @@ fun ReportsScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        EditorialTopBar(
+            title = s.reports,
+            subtitle = "$monthLabel insights & exports",
+            onBack = onBack
+        )
+        Box(
             modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                    Text(s.reports, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                }
-            }
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
 
             // Visual Driver-Friendly Graphs
             item {
@@ -748,6 +801,7 @@ fun ReportsScreen(
                 )
             }
             item { Spacer(Modifier.height(14.dp)) }
+        }
         }
     }
 }

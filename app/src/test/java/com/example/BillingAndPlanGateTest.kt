@@ -76,6 +76,29 @@ class BillingAndPlanGateTest {
     }
 
     @Test
+    fun calendarMonthMidMonthJoinBillsFullMonthlyFeeUnlessStudentLeaves() {
+        // Student joining on Dec 26 with ₹500/month must be billed ₹500 (50000 paise), NOT ₹97
+        val decJoin = InvoiceEngine.computeDueAmountForModePaise(
+            monthlyFeePaise = 50_000L,
+            monthIso = "2026-12",
+            joinDateIso = "2026-12-26",
+            leaveDateIso = null,
+            mode = BillingCycleMode.CALENDAR_MONTH
+        )
+        assertEquals(50_000L, decJoin)
+
+        // Pro-rates only when student explicitly leaves before month end
+        val decLeaveEarly = InvoiceEngine.computeDueAmountForModePaise(
+            monthlyFeePaise = 93_000L,
+            monthIso = "2026-12",
+            joinDateIso = "2026-12-01",
+            leaveDateIso = "2026-12-10",
+            mode = BillingCycleMode.CALENDAR_MONTH
+        )
+        assertEquals(30_000L, decLeaveEarly)
+    }
+
+    @Test
     fun planFeatureGateGrantsFullAccessOnActiveTrial() {
         val trial = SubscriptionEvaluation(
             status = SubscriptionAccessStatus.TRIAL,
@@ -158,5 +181,51 @@ class BillingAndPlanGateTest {
         )
         assertEquals(SubscriptionAccessStatus.ACTIVE, evalApproved.status)
         assertFalse(evalApproved.isTrial)
+    }
+
+    @Test
+    fun subscriptionBillingComputesGstAndMonthlyEquivalentAccurately() {
+        val noGst = com.example.domain.SubscriptionBilling.calculateBreakdown(
+            basePricePaise = 19900L,
+            gstPercent = 0.0,
+            durationDays = 30,
+            referralBonusDays = 0
+        )
+        assertEquals(19900L, noGst.basePaise)
+        assertEquals(0L, noGst.gstPaise)
+        assertEquals(19900L, noGst.totalPaise)
+        assertFalse(noGst.hasGst)
+
+        val gst18 = com.example.domain.SubscriptionBilling.calculateBreakdown(
+            basePricePaise = 10000L,
+            gstPercent = 18.0,
+            durationDays = 30,
+            referralBonusDays = 7
+        )
+        assertEquals(1800L, gst18.gstPaise)
+        assertEquals(11800L, gst18.totalPaise)
+        assertEquals("18%", gst18.gstLabel)
+        assertEquals(7, gst18.referralBonusDays)
+        assertTrue(gst18.hasGst)
+
+        val gstHalf = com.example.domain.SubscriptionBilling.calculateBreakdown(
+            basePricePaise = 9900L,
+            gstPercent = 12.5,
+            durationDays = 90
+        )
+        assertEquals(1238L, gstHalf.gstPaise)
+        assertEquals(11138L, gstHalf.totalPaise)
+        assertEquals("12.5%", gstHalf.gstLabel)
+        assertEquals(3712L, gstHalf.monthlyEquivalentPaise)
+
+        // Clamps invalid out-of-range GST values safely
+        val clamped = com.example.domain.SubscriptionBilling.calculateBreakdown(
+            basePricePaise = 5000L,
+            gstPercent = -5.0,
+            durationDays = 0
+        )
+        assertEquals(0L, clamped.gstPaise)
+        assertEquals(5000L, clamped.totalPaise)
+        assertEquals(1, clamped.durationDays)
     }
 }

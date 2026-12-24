@@ -19,6 +19,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -52,6 +53,8 @@ import com.example.ui.MainViewModel
 import com.example.ui.components.AppUpdatePromptDialog
 import com.example.ui.components.AutoSaathiBottomBar
 import com.example.ui.components.BottomNavItemData
+import com.example.ui.components.ForceUpdateScreen
+import com.example.ui.components.MaintenanceModeScreen
 import com.example.ui.components.SyncStatusSheet
 import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AttendanceScreen
@@ -229,6 +232,7 @@ private fun SchoolAutoShell(
     val aiError by vm.aiError.collectAsStateWithLifecycle()
     val plansLoading by vm.plansLoading.collectAsStateWithLifecycle()
     val plansError by vm.plansError.collectAsStateWithLifecycle()
+    val hasPendingSubPayment by vm.hasPendingSubscriptionPayment.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
@@ -245,6 +249,40 @@ private fun SchoolAutoShell(
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.toastEvent.collect { msg -> snackbarHostState.showSnackbar(msg) }
+    }
+
+    // Live Maintenance Mode gate controlled from Settings Studio
+    if (planConfig.maintenanceMode) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            MaintenanceModeScreen(
+                planConfig = planConfig,
+                onRetry = { vm.syncNow() },
+                onLogout = { vm.logout(clearLocal = false) }
+            )
+            SnackbarHost(hostState = snackbarHostState)
+        }
+        return
+    }
+
+    // Live Minimum App Version gate controlled from Settings Studio
+    if (BuildConfig.VERSION_CODE < planConfig.minAppVersionCode) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            ForceUpdateScreen(
+                planConfig = planConfig,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                onCheckUpdate = { vm.checkForUpdates(manual = true) },
+                onRetryStatus = { vm.syncNow() }
+            )
+            SnackbarHost(hostState = snackbarHostState)
+            AppUpdatePromptDialog(
+                updateState = updateState,
+                onDownload = vm::downloadAndInstallUpdate,
+                onInstall = vm::installDownloadedApk,
+                onSkipVersion = vm::skipUpdateVersion,
+                onDismiss = vm::dismissUpdatePrompt
+            )
+        }
+        return
     }
 
     // Hard membership lock screen once the 3-day trial or paid plan expires / is blocked
@@ -289,6 +327,7 @@ private fun SchoolAutoShell(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (overlay is OverlayRoute.None) {
@@ -317,7 +356,18 @@ private fun SchoolAutoShell(
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding())
+                .then(
+                    if (overlay !is OverlayRoute.None && overlay !is OverlayRoute.AiAssistant && overlay !is OverlayRoute.RouteMap) {
+                        Modifier.navigationBarsPadding()
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
             val reduced = prefs.reducedMotion
             AnimatedContent(
                 targetState = overlay,
@@ -575,7 +625,9 @@ private fun SchoolAutoShell(
                             onOpenSyncSheet = { showSyncSheet = true },
                             customAppName = prefs.customAppName,
                             onSaveCustomAppName = vm::setCustomAppName,
-                            activePlanName = entitlements.planName
+                            activePlanName = entitlements.planName,
+                            announcementText = if (planConfig.announcementActive) planConfig.announcementText else "",
+                            hasPendingSubscriptionPayment = hasPendingSubPayment
                         )
                         MainTab.ATTENDANCE -> AttendanceScreen(
                             students = students,
@@ -599,7 +651,8 @@ private fun SchoolAutoShell(
                                 currentTab = MainTab.STUDENTS
                             },
                             onOpenSubscription = { overlay = OverlayRoute.Subscription },
-                            guardians = guardians
+                            guardians = guardians,
+                            onDismissUndo = vm::dismissUndoAttendance
                         )
                         MainTab.FEES -> FeesScreen(
                             driver = driver,
@@ -707,7 +760,16 @@ private fun SchoolAutoShell(
                             onSaveCustomAppName = vm::setCustomAppName,
                             activePlanName = entitlements.planName,
                             activePlanCode = entitlements.planCode,
-                            onReplaySplash = onReplaySplash
+                            onReplaySplash = onReplaySplash,
+                            ownerName = planConfig.ownerName,
+                            ownerEmail = planConfig.ownerEmail,
+                            ownerPhone = planConfig.ownerPhone,
+                            supportWhatsapp = planConfig.supportWhatsapp,
+                            supportHours = planConfig.supportHours,
+                            privacyPolicyUrl = planConfig.privacyPolicyUrl,
+                            termsUrl = planConfig.termsUrl,
+                            referralBonusDays = planConfig.referralBonusDays,
+                            hasPendingSubscriptionPayment = hasPendingSubPayment
                         )
                     }
                     }

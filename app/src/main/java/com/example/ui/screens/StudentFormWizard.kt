@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,19 +41,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -107,6 +115,7 @@ private val DEFAULT_CLASSES = listOf(
  * photo picker, searchable school picker + inline school creation, house map picker,
  * billing cycle selector, and contact import.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun StudentFormDialog(
     existing: StudentEntity?,
@@ -243,40 +252,57 @@ internal fun StudentFormDialog(
         else -> s.stepParentFee
     }
 
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            // Spacious Header + Progress Bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (existing == null) s.addStudent else s.edit,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = s.stepLabelFmt.format(step + 1, 3),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (existing == null) s.addStudent else "Edit Student",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
+                        )
+                        Text(
+                            text = "$stepTitle • ${s.stepLabelFmt.format(step + 1, 3)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = s.cancel)
+                    }
                 }
                 AnimatedLinearProgressBar(
                     fraction = (step + 1) / 3f,
                     fillColor = c.accent,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    height = 8.dp
-                )
-                Text(
-                    text = stepTitle,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    height = 7.dp
                 )
             }
-        },
-        text = {
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = c.cardBorder)
+
+            // Full-width Scrollable Form Body
             AnimatedContent(
                 targetState = step,
                 transitionSpec = {
@@ -288,12 +314,16 @@ internal fun StudentFormDialog(
                             (fadeOut(tween(150)) + slideOutHorizontally(tween(160)) { -it / 6 * dir })
                     }
                 },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
                 label = "studentStep"
             ) { current ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     when (current) {
@@ -656,47 +686,60 @@ internal fun StudentFormDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            if (step < 2) {
-                BigPrimaryButton(
-                    text = s.nextStep,
-                    enabled = if (step == 0) name.isNotBlank() else true,
-                    containerColor = c.accent,
-                    contentColor = c.onAccent,
-                    onClick = { step += 1 },
-                    modifier = Modifier.width(132.dp)
-                )
-            } else {
-                BigPrimaryButton(
-                    text = s.save,
-                    icon = Icons.Rounded.CheckCircle,
-                    enabled = name.isNotBlank(),
-                    containerColor = c.green,
-                    contentColor = androidx.compose.ui.graphics.Color.White,
-                    onClick = {
-                        val feePaise = MoneyAndDates.rupeesInputToPaise(feeText) ?: 0L
-                        val order = routeOrderText.toIntOrNull() ?: defaultRouteOrder
-                        val due = dueDayText.toIntOrNull()?.coerceIn(1, 28) ?: 5
-                        onSave(
-                            name, studentClass, selectedSchoolId, photoPath, pickup, drop, order,
-                            feePaise, due, joinDate, existing?.leaveDate, notes,
-                            gName, "Parent", gPhone, gWa, pinnedLat, pinnedLng, selectedBillingMode
-                        )
-                    },
-                    modifier = Modifier.width(142.dp)
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = { if (step > 0) step -= 1 else onDismiss() },
-                modifier = Modifier.height(56.dp)
+
+            // Sticky Full-Width Bottom Action Bar
+            HorizontalDivider(color = c.cardBorder)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (step > 0) s.backStep else s.cancel, fontWeight = FontWeight.Bold)
+                OutlinedButton(
+                    onClick = { if (step > 0) step -= 1 else onDismiss() },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .height(52.dp)
+                ) {
+                    Text(
+                        if (step > 0) s.backStep else s.cancel,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (step < 2) {
+                    BigPrimaryButton(
+                        text = s.nextStep,
+                        enabled = if (step == 0) name.isNotBlank() else true,
+                        containerColor = c.accent,
+                        contentColor = c.onAccent,
+                        onClick = { step += 1 },
+                        modifier = Modifier.weight(0.58f)
+                    )
+                } else {
+                    BigPrimaryButton(
+                        text = s.save,
+                        icon = Icons.Rounded.CheckCircle,
+                        enabled = name.isNotBlank(),
+                        containerColor = c.green,
+                        contentColor = androidx.compose.ui.graphics.Color.White,
+                        onClick = {
+                            val feePaise = MoneyAndDates.rupeesInputToPaise(feeText) ?: 0L
+                            val order = routeOrderText.toIntOrNull() ?: defaultRouteOrder
+                            val due = dueDayText.toIntOrNull()?.coerceIn(1, 28) ?: 5
+                            onSave(
+                                name, studentClass, selectedSchoolId, photoPath, pickup, drop, order,
+                                feePaise, due, joinDate, existing?.leaveDate, notes,
+                                gName, "Parent", gPhone, gWa, pinnedLat, pinnedLng, selectedBillingMode
+                            )
+                        },
+                        modifier = Modifier.weight(0.58f)
+                    )
+                }
             }
         }
-    )
+    }
 
     if (showHouseMapPicker) {
         MapLocationPickerDialog(

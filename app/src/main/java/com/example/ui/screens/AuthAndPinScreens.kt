@@ -270,19 +270,21 @@ fun AuthScreen(
                                 .background(c.accent.copy(alpha = 0.16f))
                         )
                         Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = c.accent,
+                            shape = CircleShape,
+                            color = c.accentSoft,
+                            border = BorderStroke(3.dp, c.accent),
                             shadowElevation = 14.dp,
-                            modifier = Modifier.size(76.dp)
+                            modifier = Modifier.size(92.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DirectionsCar,
-                                    contentDescription = s.appName,
-                                    tint = c.onAccent,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                            }
+                            Image(
+                                painter = painterResource(R.drawable.dvr),
+                                contentDescription = s.appName,
+                                contentScale = ContentScale.Crop,
+                                alignment = Alignment.TopCenter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                            )
                         }
                     }
 
@@ -668,20 +670,41 @@ fun PinLockScreen(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(76.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .border(1.5.dp, c.accent.copy(alpha = 0.45f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (showFingerprint) Icons.Rounded.Fingerprint else Icons.Rounded.Lock,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            Box(modifier = Modifier.size(86.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = c.accentSoft,
+                    border = BorderStroke(2.5.dp, c.accent),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.dvr),
+                        contentDescription = s.appName,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = c.accent,
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.background),
+                    modifier = Modifier
+                        .size(28.dp)
+                        .align(Alignment.BottomEnd)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (showFingerprint) Icons.Rounded.Fingerprint else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = c.onAccent
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(16.dp))
             Text(
