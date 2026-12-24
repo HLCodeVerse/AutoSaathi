@@ -76,6 +76,11 @@ class SyncRepository(
         }.getOrDefault(false)
     }
 
+    suspend fun getValidAccessToken(): String? {
+        if (!ensureActiveSession()) return null
+        return client.auth.currentSessionOrNull()?.accessToken?.takeIf { it.isNotBlank() }
+    }
+
     suspend fun signIn(emailInput: String, passwordInput: String): Result<String> = runCatching {
         val cleanEmail = emailInput.trim()
         client.auth.signInWith(Email) {

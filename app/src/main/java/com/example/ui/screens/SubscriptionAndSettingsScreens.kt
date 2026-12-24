@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -190,7 +191,13 @@ fun SubscriptionScreen(
     activePlanName: String = "",
     plansLoading: Boolean = false,
     plansError: String? = null,
-    onRefreshPlans: () -> Unit = {}
+    onRefreshPlans: () -> Unit = {},
+    razorpayConfigured: Boolean = false,
+    razorpayBusy: Boolean = false,
+    razorpayStatusText: String? = null,
+    razorpayError: String? = null,
+    onStartRazorpayPayment: (planCode: String) -> Unit = {},
+    onClearRazorpayError: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -219,7 +226,9 @@ fun SubscriptionScreen(
                 ?: availablePlans.firstOrNull()?.code.orEmpty()
         )
     }
-    var payMethod by remember { mutableIntStateOf(0) } // 0 = UPI App, 1 = Scan QR
+    var payMethod by remember(razorpayConfigured) {
+        mutableIntStateOf(if (razorpayConfigured) 0 else 1) // 0 = Razorpay Instant, 1 = UPI App, 2 = Scan QR
+    }
     var utrText by remember { mutableStateOf("") }
     var receiptUri by remember { mutableStateOf<Uri?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
@@ -863,167 +872,331 @@ fun SubscriptionScreen(
                     }
                 }
 
-                // Step 2: Pay via UPI or QR
+                // Step 2: Choose Payment Method (Razorpay Instant or Manual UPI / QR)
                 item {
-                    Text("2. Pay via UPI or QR", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    Text(
+                        "2. Pay Securely",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
                 }
-                if (hasOwnerUpi) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, c.cardBorder),
-                            modifier = Modifier.fillMaxWidth()
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                // Official Owner UPI card with 1-tap Copy
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = c.greenBg.copy(alpha = 0.72f),
-                                    border = BorderStroke(1.dp, c.green.copy(alpha = 0.35f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                FilterChip(
+                                    selected = payMethod == 0,
+                                    onClick = {
+                                        payMethod = 0
+                                        onClearRazorpayError()
+                                        SoundEffectsManager.playTap(soundOn)
+                                    },
+                                    label = { Text("Razorpay") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.CreditCard, null, modifier = Modifier.size(16.dp))
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("payment_tab_razorpay")
+                                )
+                                FilterChip(
+                                    selected = payMethod == 1,
+                                    onClick = {
+                                        payMethod = 1
+                                        onClearRazorpayError()
+                                        SoundEffectsManager.playTap(soundOn)
+                                    },
+                                    label = { Text("UPI App") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Payment, null, modifier = Modifier.size(16.dp))
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("payment_tab_upi")
+                                )
+                                FilterChip(
+                                    selected = payMethod == 2,
+                                    onClick = {
+                                        payMethod = 2
+                                        onClearRazorpayError()
+                                        SoundEffectsManager.playTap(soundOn)
+                                    },
+                                    label = { Text("Scan QR") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(16.dp))
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("payment_tab_qr")
+                                )
+                            }
+
+                            when (payMethod) {
+                                0 -> {
+                                    // Instant Razorpay Checkout (UPI / Cards / Netbanking / Wallets)
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Security,
+                                                contentDescription = "Secured by Razorpay",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = "Instant Activation via Razorpay",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Pay with GPay, PhonePe, Paytm, Cards, or Netbanking. Your plan unlocks automatically — no screenshot upload needed.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (!razorpayConfigured) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = c.amberBg,
+                                            border = BorderStroke(1.dp, c.amber.copy(alpha = 0.3f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "Razorpay server URL is not configured in this build yet. Set PAYMENT_API_BASE_URL in Secrets to enable instant checkout, or pay via UPI App / Scan QR.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = c.amber,
+                                                modifier = Modifier.padding(12.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (!razorpayStatusText.isNullOrBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = c.blueBg,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = c.blue
+                                                )
+                                                Text(
+                                                    text = razorpayStatusText,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = c.blue
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (!razorpayError.isNullOrBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = c.redBg,
+                                            border = BorderStroke(1.dp, c.red.copy(alpha = 0.3f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = razorpayError,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = c.red,
+                                                modifier = Modifier.padding(12.dp)
+                                            )
+                                        }
+                                    }
+
+                                    BigPrimaryButton(
+                                        text = if (razorpayBusy) {
+                                            "Processing..."
+                                        } else {
+                                            "Pay ${MoneyAndDates.formatPaise(totalPaise)} with Razorpay"
+                                        },
+                                        icon = Icons.Rounded.CreditCard,
+                                        loading = razorpayBusy,
+                                        enabled = !razorpayBusy && selectedPlan.pricePaise >= 100L,
+                                        onClick = {
+                                            SoundEffectsManager.playTap(soundOn)
+                                            onStartRazorpayPayment(selectedPlan.code)
+                                        },
+                                        modifier = Modifier.testTag("checkout_pay_razorpay_button")
+                                    )
+
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Verified,
-                                            contentDescription = "Owner UPI",
+                                            contentDescription = null,
                                             tint = c.green,
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier.size(15.dp)
                                         )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Pay to Owner (${planConfig.ownerName.ifBlank { "AutoSaathi" }})",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = c.green
-                                            )
-                                            Text(
-                                                text = planConfig.ownerUpiId,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                clipboard.setText(AnnotatedString(planConfig.ownerUpiId))
-                                                Toast.makeText(context, "Owner UPI ID copied", Toast.LENGTH_SHORT).show()
-                                                SoundEffectsManager.playTap(soundOn)
-                                            },
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .testTag("copy_owner_upi_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ContentCopy,
-                                                contentDescription = "Copy Owner UPI ID",
-                                                tint = c.green
-                                            )
-                                        }
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    FilterChip(
-                                        selected = payMethod == 0,
-                                        onClick = { payMethod = 0 },
-                                        label = { Text("UPI App") },
-                                        leadingIcon = { Icon(Icons.Rounded.Payment, null, modifier = Modifier.size(16.dp)) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    FilterChip(
-                                        selected = payMethod == 1,
-                                        onClick = { payMethod = 1 },
-                                        label = { Text("Scan QR Code") },
-                                        leadingIcon = { Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(16.dp)) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-
-                                if (payMethod == 1 && qrBitmap != null) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(18.dp),
-                                            color = Color.White,
-                                            border = BorderStroke(1.dp, c.cardBorder)
-                                        ) {
-                                            Image(
-                                                bitmap = qrBitmap.asImageBitmap(),
-                                                contentDescription = "Checkout UPI QR",
-                                                modifier = Modifier.size(216.dp).padding(12.dp)
-                                            )
-                                        }
+                                        Spacer(Modifier.width(5.dp))
                                         Text(
-                                            "Pay ${MoneyAndDates.formatPaise(totalPaise)} to ${planConfig.ownerUpiId}",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            textAlign = TextAlign.Center
-                                        )
-                                        Text(
-                                            "Note: $qrPaymentNote",
+                                            text = "Server-verified payment • 100% secure checkout",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                } else {
-                                    Text(
-                                        text = "Pay ${MoneyAndDates.formatPaise(totalPaise)} using GPay, PhonePe, Paytm, or BHIM, then take a screenshot of the receipt.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    BigPrimaryButton(
-                                        text = "Pay ${MoneyAndDates.formatPaise(totalPaise)} via UPI",
-                                        icon = Icons.Rounded.Payment,
-                                        onClick = {
-                                            SoundEffectsManager.playTap(soundOn)
-                                            IntentHelpers.openUpiApp(
-                                                context,
-                                                planConfig.ownerUpiId,
-                                                planConfig.ownerName,
-                                                totalPaise,
-                                                qrPaymentNote
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("checkout_pay_upi_button")
-                                    )
                                 }
-                                if (planConfig.paymentInstructions.isNotBlank()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = planConfig.paymentInstructions,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                        )
+                                else -> {
+                                    // Manual Owner UPI / QR Fallback
+                                    if (hasOwnerUpi) {
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = c.greenBg.copy(alpha = 0.72f),
+                                            border = BorderStroke(1.dp, c.green.copy(alpha = 0.35f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Verified,
+                                                    contentDescription = "Owner UPI",
+                                                    tint = c.green,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Pay to Owner (${planConfig.ownerName.ifBlank { "AutoSaathi" }})",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = c.green
+                                                    )
+                                                    Text(
+                                                        text = planConfig.ownerUpiId,
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        clipboard.setText(AnnotatedString(planConfig.ownerUpiId))
+                                                        Toast.makeText(context, "Owner UPI ID copied", Toast.LENGTH_SHORT).show()
+                                                        SoundEffectsManager.playTap(soundOn)
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("copy_owner_upi_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ContentCopy,
+                                                        contentDescription = "Copy Owner UPI ID",
+                                                        tint = c.green
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        if (payMethod == 2 && qrBitmap != null) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(18.dp),
+                                                    color = Color.White,
+                                                    border = BorderStroke(1.dp, c.cardBorder)
+                                                ) {
+                                                    Image(
+                                                        bitmap = qrBitmap.asImageBitmap(),
+                                                        contentDescription = "Checkout UPI QR",
+                                                        modifier = Modifier.size(216.dp).padding(12.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    "Pay ${MoneyAndDates.formatPaise(totalPaise)} to ${planConfig.ownerUpiId}",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                    textAlign = TextAlign.Center
+                                                )
+                                                Text(
+                                                    "Note: $qrPaymentNote",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = "Pay ${MoneyAndDates.formatPaise(totalPaise)} using GPay, PhonePe, Paytm, or BHIM, then take a screenshot of the receipt.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            BigPrimaryButton(
+                                                text = "Pay ${MoneyAndDates.formatPaise(totalPaise)} via UPI",
+                                                icon = Icons.Rounded.Payment,
+                                                onClick = {
+                                                    SoundEffectsManager.playTap(soundOn)
+                                                    IntentHelpers.openUpiApp(
+                                                        context,
+                                                        planConfig.ownerUpiId,
+                                                        planConfig.ownerName,
+                                                        totalPaise,
+                                                        qrPaymentNote
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("checkout_pay_upi_button")
+                                            )
+                                        }
+                                        if (planConfig.paymentInstructions.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = planConfig.paymentInstructions,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Surface(shape = RoundedCornerShape(14.dp), color = c.amberBg, modifier = Modifier.fillMaxWidth()) {
+                                            Text(
+                                                "Owner UPI ID is not configured yet. Please contact the AutoSaathi owner or use Razorpay.",
+                                                color = c.amber,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                modifier = Modifier.padding(14.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                } else {
-                    item {
-                        Surface(shape = RoundedCornerShape(16.dp), color = c.amberBg, modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                "Owner UPI ID is not configured yet. Please contact the AutoSaathi owner and tap Refresh.",
-                                color = c.amber,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
                 }
-                if (planConfig.bankAccountNo.isNotBlank()) {
+                if (payMethod != 0 && planConfig.bankAccountNo.isNotBlank()) {
                     item {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
@@ -1114,8 +1287,8 @@ fun SubscriptionScreen(
                     }
                 }
 
-                // Step 3: Upload Receipt Screenshot + Enter UTR
-                item {
+                // Step 3: Upload Receipt Screenshot + Enter UTR (only for manual UPI/QR/Bank payments)
+                if (payMethod != 0) item {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,

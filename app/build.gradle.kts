@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -23,6 +24,19 @@ android {
       .replace("\"", "")
       .trim()
     buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
+    val envProps = Properties().apply {
+      val envFile = rootProject.file(".env")
+      if (envFile.exists()) {
+        envFile.inputStream().use { load(it) }
+      }
+    }
+    val rawPaymentApiUrl = (
+      envProps.getProperty("PAYMENT_API_BASE_URL")
+        ?: System.getenv("PAYMENT_API_BASE_URL")
+        ?: (project.findProperty("PAYMENT_API_BASE_URL") as String?)
+        ?: ""
+      ).trim().trim('"').replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "PAYMENT_API_BASE_URL", "\"$rawPaymentApiUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -82,6 +96,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("PAYMENT_API_BASE_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
@@ -124,6 +139,7 @@ dependencies {
   implementation(libs.androidx.biometric)
   implementation(libs.osmdroid.android)
   implementation(libs.zxing.core)
+  implementation(libs.razorpay.checkout)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)

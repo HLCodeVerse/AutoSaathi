@@ -82,6 +82,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.remote.RazorpayOrderResponse
+import com.example.data.remote.RazorpayPaymentService
+import com.razorpay.Checkout
+import com.razorpay.PaymentData
+import com.razorpay.PaymentResultWithDataListener
+import org.json.JSONObject
 
 private enum class MainTab(
     val tag: String,
@@ -110,17 +116,27 @@ private sealed interface OverlayRoute {
     data object AiAssistant : OverlayRoute
 }
 
-class MainActivity : FragmentActivity() {
+class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
+    private var activeViewModel: MainViewModel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching { Checkout.preload(applicationContext) }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
         setContent {
             val vm: MainViewModel = viewModel()
+            activeViewModel = vm
             val prefs by vm.prefs.collectAsStateWithLifecycle()
             val pinUnlocked by vm.pinUnlocked.collectAsStateWithLifecycle()
+
+            LaunchedEffect(vm) {
+                vm.razorpayLaunchEvent.collect { order ->
+                    openRazorpayCheckout(order)
+                }
+            }
 
             SchoolAutoTheme(
                 themeMode = prefs.themeMode,
@@ -194,6 +210,53 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
+    private fun openRazorpayCheckout(order: RazorpayOrderResponse) {
+        try {
+            val checkout = Checkout()
+            checkout.setKeyID(order.keyId)
+            val options = JSONObject().apply {
+                put("name", order.merchantName.ifBlank { "AutoSaathi" })
+                put("description", order.description.ifBlank { order.planName })
+                put("order_id", order.orderId)
+                put("currency", order.currency.ifBlank { "INR" })
+                put("amount", order.amountPaise)
+                put("retry", JSONObject().apply {
+                    put("enabled", true)
+                    put("max_count", 2)
+                })
+                put("theme", JSONObject().apply {
+                    put("color", "#1D4ED8")
+                })
+                put("prefill", JSONObject().apply {
+                    if (order.driverEmail.isNotBlank()) put("email", order.driverEmail)
+                    if (order.driverPhone.isNotBlank()) put("contact", order.driverPhone)
+                })
+                put("notes", JSONObject().apply {
+                    put("plan_code", order.planCode)
+                    if (order.driverName.isNotBlank()) put("driver_name", order.driverName)
+                })
+            }
+            checkout.open(this, options)
+        } catch (e: Exception) {
+            activeViewModel?.onRazorpaySdkError(
+                code = -1,
+                description = e.message ?: "Unable to open Razorpay checkout screen."
+            )
+        }
+    }
+
+    override fun onPaymentSuccess(razorpayPaymentId: String?, paymentData: PaymentData?) {
+        activeViewModel?.onRazorpaySdkSuccess(
+            orderId = paymentData?.orderId,
+            paymentId = razorpayPaymentId ?: paymentData?.paymentId,
+            signature = paymentData?.signature
+        )
+    }
+
+    override fun onPaymentError(code: Int, response: String?, paymentData: PaymentData?) {
+        activeViewModel?.onRazorpaySdkError(code = code, description = response)
+    }
 }
 
 @Composable
@@ -233,6 +296,10 @@ private fun SchoolAutoShell(
     val plansLoading by vm.plansLoading.collectAsStateWithLifecycle()
     val plansError by vm.plansError.collectAsStateWithLifecycle()
     val hasPendingSubPayment by vm.hasPendingSubscriptionPayment.collectAsStateWithLifecycle()
+    val razorpayBusy by vm.razorpayBusy.collectAsStateWithLifecycle()
+    val razorpayStatusText by vm.razorpayStatusText.collectAsStateWithLifecycle()
+    val razorpayError by vm.razorpayError.collectAsStateWithLifecycle()
+    val razorpayConfigured = remember { RazorpayPaymentService.isConfigured() }
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
@@ -312,7 +379,13 @@ private fun SchoolAutoShell(
                 activePlanName = entitlements.planName,
                 plansLoading = plansLoading,
                 plansError = plansError,
-                onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) }
+                onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) },
+                razorpayConfigured = razorpayConfigured,
+                razorpayBusy = razorpayBusy,
+                razorpayStatusText = razorpayStatusText,
+                razorpayError = razorpayError,
+                onStartRazorpayPayment = vm::startRazorpayPayment,
+                onClearRazorpayError = vm::clearRazorpayError
             )
             SnackbarHost(hostState = snackbarHostState)
         }
@@ -478,7 +551,13 @@ private fun SchoolAutoShell(
                     activePlanName = entitlements.planName,
                     plansLoading = plansLoading,
                     plansError = plansError,
-                    onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) }
+                    onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) },
+                    razorpayConfigured = razorpayConfigured,
+                    razorpayBusy = razorpayBusy,
+                    razorpayStatusText = razorpayStatusText,
+                    razorpayError = razorpayError,
+                    onStartRazorpayPayment = vm::startRazorpayPayment,
+                    onClearRazorpayError = vm::clearRazorpayError
                 )
                 OverlayRoute.Settings -> SettingsScreen(
                     prefs = prefs,

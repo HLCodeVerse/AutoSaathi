@@ -16,6 +16,8 @@ import com.example.config.AppUpdateConfig
 import com.example.config.SupabaseConfig
 import com.example.data.remote.AppUpdateInfo
 import com.example.data.remote.AppUpdateManager
+import com.example.data.remote.RazorpayOrderResponse
+import com.example.data.remote.RazorpayPaymentService
 import com.example.data.remote.UpdateCheckResult
 import com.example.data.remote.UpdateUiState
 import java.io.File
@@ -109,6 +111,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val plansLoading: StateFlow<Boolean> = _plansLoading.asStateFlow()
     private val _plansError = MutableStateFlow<String?>(null)
     val plansError: StateFlow<String?> = _plansError.asStateFlow()
+    private val _razorpayBusy = MutableStateFlow(false)
+    val razorpayBusy: StateFlow<Boolean> = _razorpayBusy.asStateFlow()
+    private val _razorpayStatusText = MutableStateFlow<String?>(null)
+    val razorpayStatusText: StateFlow<String?> = _razorpayStatusText.asStateFlow()
+    private val _razorpayError = MutableStateFlow<String?>(null)
+    val razorpayError: StateFlow<String?> = _razorpayError.asStateFlow()
+    private val _razorpayLaunchEvent = MutableSharedFlow<RazorpayOrderResponse>(extraBufferCapacity = 1)
+    val razorpayLaunchEvent: SharedFlow<RazorpayOrderResponse> = _razorpayLaunchEvent.asSharedFlow()
+    private var pendingRazorpayOrderId: String? = null
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
     private var lastAutoSyncAttemptMs = 0L
@@ -1366,6 +1377,131 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     onError(msg)
                 }
         }
+    }
+
+    // --- Razorpay Instant Checkout (Server Order + Server Signature Verification) ---
+    fun clearRazorpayError() {
+        _razorpayError.value = null
+    }
+
+    fun startRazorpayPayment(planCode: String) {
+        if (_razorpayBusy.value) return
+        val driverId = prefs.value.driverId
+        if (driverId == null) {
+            _razorpayError.value = "Please sign in first to purchase a subscription."
+            return
+        }
+        val cleanPlanCode = planCode.trim().lowercase()
+        if (cleanPlanCode.isBlank()) {
+            _razorpayError.value = "Please select a subscription plan first."
+            return
+        }
+        if (!RazorpayPaymentService.isConfigured()) {
+            _razorpayError.value = "Online payment server is not configured yet. Please set PAYMENT_API_BASE_URL in Secrets or pay via Manual UPI / QR."
+            return
+        }
+
+        _razorpayBusy.value = true
+        _razorpayError.value = null
+        _razorpayStatusText.value = "Creating secure payment order..."
+
+        viewModelScope.launch {
+            val token = syncRepo.getValidAccessToken()
+            if (token.isNullOrBlank()) {
+                _razorpayBusy.value = false
+                _razorpayStatusText.value = null
+                _razorpayError.value = "Session expired. Please sign in again to pay."
+                return@launch
+            }
+
+            RazorpayPaymentService.createOrder(
+                planCode = cleanPlanCode,
+                accessToken = token
+            ).onSuccess { order ->
+                pendingRazorpayOrderId = order.orderId
+                _razorpayStatusText.value = "Opening Razorpay checkout..."
+                _razorpayBusy.value = false
+                _razorpayLaunchEvent.tryEmit(order)
+            }.onFailure { err ->
+                _razorpayBusy.value = false
+                _razorpayStatusText.value = null
+                val msg = err.message ?: "Could not start Razorpay checkout."
+                _razorpayError.value = msg
+                toast(msg)
+            }
+        }
+    }
+
+    fun onRazorpaySdkSuccess(orderId: String?, paymentId: String?, signature: String?) {
+        val resolvedOrderId = orderId?.takeIf { it.isNotBlank() } ?: pendingRazorpayOrderId.orEmpty()
+        val resolvedPaymentId = paymentId.orEmpty()
+        val resolvedSignature = signature.orEmpty()
+
+        if (resolvedOrderId.isBlank() || resolvedPaymentId.isBlank() || resolvedSignature.isBlank()) {
+            _razorpayBusy.value = false
+            _razorpayStatusText.value = null
+            _razorpayError.value = "Incomplete payment confirmation received. Please tap Check Approval Status in a moment."
+            return
+        }
+
+        _razorpayBusy.value = true
+        _razorpayError.value = null
+        _razorpayStatusText.value = "Verifying payment & activating plan..."
+
+        viewModelScope.launch {
+            val token = syncRepo.getValidAccessToken()
+            if (token.isNullOrBlank()) {
+                _razorpayBusy.value = false
+                _razorpayStatusText.value = null
+                _razorpayError.value = "Session expired while verifying. Please sign in again and tap Refresh."
+                return@launch
+            }
+
+            RazorpayPaymentService.verifyPayment(
+                orderId = resolvedOrderId,
+                paymentId = resolvedPaymentId,
+                signature = resolvedSignature,
+                accessToken = token
+            ).onSuccess { verified ->
+                pendingRazorpayOrderId = null
+                _razorpayBusy.value = false
+                _razorpayStatusText.value = null
+                _razorpayError.value = null
+                syncNow(silent = false)
+                toast(
+                    if (verified.daysAdded > 0) {
+                        "Payment successful! Plan activated (+${verified.daysAdded} days)."
+                    } else {
+                        "Payment verified! Your subscription is active."
+                    }
+                )
+            }.onFailure { err ->
+                _razorpayBusy.value = false
+                _razorpayStatusText.value = null
+                val msg = err.message ?: "Payment verification failed. Contact support if money was deducted."
+                _razorpayError.value = msg
+                toast(msg)
+            }
+        }
+    }
+
+    fun onRazorpaySdkError(code: Int, description: String?) {
+        pendingRazorpayOrderId = null
+        _razorpayBusy.value = false
+        _razorpayStatusText.value = null
+        val clean = description?.trim().orEmpty()
+        val friendly = when {
+            code == 0 || clean.contains("cancel", ignoreCase = true) ->
+                "Payment cancelled. No money was charged."
+            code == 2 ->
+                "Network error during checkout. Please check your connection and try again."
+            clean.isNotBlank() && !clean.startsWith("{") ->
+                clean
+            else ->
+                "Payment could not be completed. You can retry or pay via Manual UPI / QR."
+        }
+        _razorpayError.value = friendly
+        toast(friendly)
     }
 
     // --- Backup & Account Data ---
