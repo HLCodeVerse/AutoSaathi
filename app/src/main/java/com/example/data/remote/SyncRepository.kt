@@ -389,7 +389,12 @@ class SyncRepository(
             val cfgRows = client.from("plan_config").select {
                 filter { eq("id", 1) }
             }.decodeList<RemotePlanConfig>()
-            cfgRows.firstOrNull()?.let { dao.upsertPlanConfig(it.toEntity()) }
+            cfgRows.firstOrNull()?.let { cfg ->
+                dao.upsertPlanConfig(cfg.toEntity())
+                if (cfg.paymentApiUrl.isNotBlank()) {
+                    prefs.setRemotePaymentApiUrl(cfg.paymentApiUrl)
+                }
+            }
         }
         val plans = client.from("subscription_plans").select {
             filter { eq("is_active", true) }

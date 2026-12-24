@@ -198,7 +198,9 @@ data class UserPrefs(
     val aiMenuEnabled: Boolean = true,
     val aiChatSessionsJson: String = "[]",
     val customAppName: String = "",
-    val lastExpiryReminderDate: String = ""
+    val lastExpiryReminderDate: String = "",
+    val remotePaymentApiUrl: String = "",
+    val paymentApiUrlOverride: String = ""
 ) {
     val stopCoords: Map<String, StopCoord>
         get() = runCatching {
@@ -287,6 +289,8 @@ class AppPreferences(private val context: Context) {
         val AI_CHAT_SESSIONS_JSON = stringPreferencesKey("ai_chat_sessions_json")
         val CUSTOM_APP_NAME = stringPreferencesKey("custom_app_name")
         val LAST_EXPIRY_REMINDER_DATE = stringPreferencesKey("last_expiry_reminder_date")
+        val REMOTE_PAYMENT_API_URL = stringPreferencesKey("remote_payment_api_url")
+        val PAYMENT_API_URL_OVERRIDE = stringPreferencesKey("payment_api_url_override")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -341,7 +345,9 @@ class AppPreferences(private val context: Context) {
             aiMenuEnabled = p[Keys.AI_MENU_ENABLED] ?: true,
             aiChatSessionsJson = p[Keys.AI_CHAT_SESSIONS_JSON] ?: "[]",
             customAppName = p[Keys.CUSTOM_APP_NAME].orEmpty(),
-            lastExpiryReminderDate = p[Keys.LAST_EXPIRY_REMINDER_DATE].orEmpty()
+            lastExpiryReminderDate = p[Keys.LAST_EXPIRY_REMINDER_DATE].orEmpty(),
+            remotePaymentApiUrl = p[Keys.REMOTE_PAYMENT_API_URL].orEmpty(),
+            paymentApiUrlOverride = p[Keys.PAYMENT_API_URL_OVERRIDE].orEmpty()
         )
     }
 
@@ -610,6 +616,22 @@ class AppPreferences(private val context: Context) {
     suspend fun setLastExpiryReminderDate(isoDate: String) {
         context.dataStore.edit {
             it[Keys.LAST_EXPIRY_REMINDER_DATE] = isoDate.trim()
+        }
+    }
+
+    suspend fun setRemotePaymentApiUrl(url: String) {
+        context.dataStore.edit {
+            val clean = url.trim().trimEnd('/')
+            if (clean.isEmpty()) it.remove(Keys.REMOTE_PAYMENT_API_URL)
+            else it[Keys.REMOTE_PAYMENT_API_URL] = clean
+        }
+    }
+
+    suspend fun setPaymentApiUrlOverride(url: String) {
+        context.dataStore.edit {
+            val clean = url.trim().trimEnd('/')
+            if (clean.isEmpty()) it.remove(Keys.PAYMENT_API_URL_OVERRIDE)
+            else it[Keys.PAYMENT_API_URL_OVERRIDE] = clean
         }
     }
 }

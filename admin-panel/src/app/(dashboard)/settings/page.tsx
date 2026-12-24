@@ -45,6 +45,7 @@ interface PlanConfig {
   privacy_policy_url: string;
   terms_url: string;
   referral_bonus_days: number;
+  payment_api_url: string;
 }
 
 interface AdminRow {
@@ -84,6 +85,7 @@ const initialConfig: PlanConfig = {
   privacy_policy_url: "",
   terms_url: "",
   referral_bonus_days: 0,
+  payment_api_url: "",
 };
 
 export default function SettingsPage() {
@@ -307,6 +309,33 @@ export default function SettingsPage() {
             <div>
               <label className="label">Payment Instructions (Shown in App)</label>
               <textarea rows={3} className="input" placeholder="Pay exact plan amount and upload a clear UTR screenshot." value={config.payment_instructions} onChange={(e) => setConfig({ ...config, payment_instructions: e.target.value })} />
+            </div>
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <label className="label">Razorpay Payment Server URL (Synced to App)</label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfig({
+                      ...config,
+                      payment_api_url:
+                        typeof window !== "undefined" ? window.location.origin : "",
+                    })
+                  }
+                  className="text-[11px] font-bold text-orange-600 hover:underline dark:text-yellow-400"
+                >
+                  Use This Site URL
+                </button>
+              </div>
+              <input
+                className="input font-mono"
+                placeholder="https://your-admin-panel.vercel.app"
+                value={config.payment_api_url}
+                onChange={(e) => setConfig({ ...config, payment_api_url: e.target.value })}
+              />
+              <p className="mt-1 text-[11px] text-zinc-500">
+                Public HTTPS URL of this Vercel panel. Every installed driver APK syncs this automatically — no rebuild needed.
+              </p>
             </div>
           </div>
 

@@ -1384,6 +1384,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _razorpayError.value = null
     }
 
+    fun resolvePaymentServerUrl(): String =
+        RazorpayPaymentService.resolveBaseUrl(
+            overrideUrl = prefs.value.paymentApiUrlOverride,
+            remoteConfigUrl = prefs.value.remotePaymentApiUrl
+        )
+
+    fun savePaymentServerUrl(
+        rawUrl: String,
+        onResult: (ok: Boolean, message: String) -> Unit
+    ) {
+        val cleaned = rawUrl.trim()
+        if (cleaned.isEmpty()) {
+            viewModelScope.launch {
+                prefsStore.setPaymentApiUrlOverride("")
+                _razorpayError.value = null
+                onResult(true, "Saved server URL cleared.")
+            }
+            return
+        }
+        val normalized = RazorpayPaymentService.normalizeServerUrl(cleaned)
+        if (!RazorpayPaymentService.isValidServerUrl(normalized)) {
+            onResult(false, "Enter a valid HTTPS URL (e.g. https://your-admin-panel.vercel.app).")
+            return
+        }
+        viewModelScope.launch {
+            RazorpayPaymentService.testServerConnection(normalized)
+                .onSuccess { verifiedUrl ->
+                    prefsStore.setPaymentApiUrlOverride(verifiedUrl)
+                    _razorpayError.value = null
+                    toast("Payment server connected!")
+                    onResult(true, "Connected to ${RazorpayPaymentService.displayHost(verifiedUrl)}")
+                }
+                .onFailure { err ->
+                    onResult(false, err.message ?: "Could not reach server. Check the URL and Vercel deployment.")
+                }
+        }
+    }
+
     fun startRazorpayPayment(planCode: String) {
         if (_razorpayBusy.value) return
         val driverId = prefs.value.driverId
@@ -1396,8 +1434,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _razorpayError.value = "Please select a subscription plan first."
             return
         }
-        if (!RazorpayPaymentService.isConfigured()) {
-            _razorpayError.value = "Online payment server is not configured yet. Please set PAYMENT_API_BASE_URL in Secrets or pay via Manual UPI / QR."
+        val baseUrl = resolvePaymentServerUrl()
+        if (baseUrl.isBlank()) {
+            _razorpayError.value = "Connect your Vercel payment server URL first using \"Set Server URL\" below, or pay via Manual UPI / QR."
             return
         }
 
@@ -1416,7 +1455,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             RazorpayPaymentService.createOrder(
                 planCode = cleanPlanCode,
-                accessToken = token
+                accessToken = token,
+                baseUrl = baseUrl
             ).onSuccess { order ->
                 pendingRazorpayOrderId = order.orderId
                 _razorpayStatusText.value = "Opening Razorpay checkout..."
@@ -1444,6 +1484,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val baseUrl = resolvePaymentServerUrl()
+        if (baseUrl.isBlank()) {
+            _razorpayBusy.value = false
+            _razorpayStatusText.value = null
+            _razorpayError.value = "Payment server URL is missing. Please set it and tap Refresh."
+            return
+        }
+
         _razorpayBusy.value = true
         _razorpayError.value = null
         _razorpayStatusText.value = "Verifying payment & activating plan..."
@@ -1461,7 +1509,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 orderId = resolvedOrderId,
                 paymentId = resolvedPaymentId,
                 signature = resolvedSignature,
-                accessToken = token
+                accessToken = token,
+                baseUrl = baseUrl
             ).onSuccess { verified ->
                 pendingRazorpayOrderId = null
                 _razorpayBusy.value = false

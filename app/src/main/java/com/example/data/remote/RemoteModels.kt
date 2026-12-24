@@ -220,7 +220,8 @@ data class RemotePlanConfig(
     @SerialName("maintenance_message") val maintenanceMessage: String = "",
     @SerialName("privacy_policy_url") val privacyPolicyUrl: String = "",
     @SerialName("terms_url") val termsUrl: String = "",
-    @SerialName("referral_bonus_days") val referralBonusDays: Int = 0
+    @SerialName("referral_bonus_days") val referralBonusDays: Int = 0,
+    @SerialName("payment_api_url") val paymentApiUrl: String = ""
 )
 
 @Serializable

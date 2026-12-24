@@ -31,7 +31,28 @@ const DEFAULT_CONFIG = {
   privacy_policy_url: "",
   terms_url: "",
   referral_bonus_days: 0,
+  payment_api_url: "",
 };
+
+async function ensurePaymentApiUrlColumn(): Promise<void> {
+  try {
+    await queryOne(
+      `ALTER TABLE autosaathi.plan_config
+       ADD COLUMN IF NOT EXISTS payment_api_url text NOT NULL DEFAULT ''`
+    );
+  } catch {
+    // Ignore if DB role lacks DDL permission; column can be added via SQL editor.
+  }
+}
+
+function normalizePaymentApiUrl(raw: unknown): string {
+  const s = String(raw ?? "").trim().replace(/^["']+|["']+$/g, "").replace(/\/+$/, "");
+  if (!s) return "";
+  if (s.startsWith("https://") || s.startsWith("http://localhost") || s.startsWith("http://10.0.2.2")) {
+    return s;
+  }
+  return `https://${s}`;
+}
 
 export async function GET() {
   const auth = await requireAdmin();
@@ -70,6 +91,8 @@ export async function PUT(req: NextRequest) {
 
   try {
     const b = await req.json();
+    await ensurePaymentApiUrlColumn();
+    const paymentApiUrl = normalizePaymentApiUrl(b.payment_api_url);
     const updated = await queryOne<Record<string, unknown>>(
       `UPDATE autosaathi.plan_config SET
          monthly_price_paise = GREATEST($1, 0),
@@ -95,6 +118,7 @@ export async function PUT(req: NextRequest) {
          privacy_policy_url = $21,
          terms_url = $22,
          referral_bonus_days = GREATEST($23, 0),
+         payment_api_url = $24,
          updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
@@ -125,6 +149,7 @@ export async function PUT(req: NextRequest) {
         String(b.privacy_policy_url ?? "").trim(),
         String(b.terms_url ?? "").trim(),
         Number(b.referral_bonus_days ?? 0),
+        paymentApiUrl,
       ]
     );
     return NextResponse.json({

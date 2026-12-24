@@ -299,7 +299,13 @@ private fun SchoolAutoShell(
     val razorpayBusy by vm.razorpayBusy.collectAsStateWithLifecycle()
     val razorpayStatusText by vm.razorpayStatusText.collectAsStateWithLifecycle()
     val razorpayError by vm.razorpayError.collectAsStateWithLifecycle()
-    val razorpayConfigured = remember { RazorpayPaymentService.isConfigured() }
+    val razorpayServerUrl = remember(prefs.paymentApiUrlOverride, prefs.remotePaymentApiUrl) {
+        RazorpayPaymentService.resolveBaseUrl(
+            overrideUrl = prefs.paymentApiUrlOverride,
+            remoteConfigUrl = prefs.remotePaymentApiUrl
+        )
+    }
+    val razorpayConfigured = razorpayServerUrl.isNotBlank()
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
@@ -381,11 +387,13 @@ private fun SchoolAutoShell(
                 plansError = plansError,
                 onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) },
                 razorpayConfigured = razorpayConfigured,
+                razorpayServerUrl = razorpayServerUrl,
                 razorpayBusy = razorpayBusy,
                 razorpayStatusText = razorpayStatusText,
                 razorpayError = razorpayError,
                 onStartRazorpayPayment = vm::startRazorpayPayment,
-                onClearRazorpayError = vm::clearRazorpayError
+                onClearRazorpayError = vm::clearRazorpayError,
+                onSavePaymentServerUrl = vm::savePaymentServerUrl
             )
             SnackbarHost(hostState = snackbarHostState)
         }
@@ -553,11 +561,13 @@ private fun SchoolAutoShell(
                     plansError = plansError,
                     onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) },
                     razorpayConfigured = razorpayConfigured,
+                    razorpayServerUrl = razorpayServerUrl,
                     razorpayBusy = razorpayBusy,
                     razorpayStatusText = razorpayStatusText,
                     razorpayError = razorpayError,
                     onStartRazorpayPayment = vm::startRazorpayPayment,
-                    onClearRazorpayError = vm::clearRazorpayError
+                    onClearRazorpayError = vm::clearRazorpayError,
+                    onSavePaymentServerUrl = vm::savePaymentServerUrl
                 )
                 OverlayRoute.Settings -> SettingsScreen(
                     prefs = prefs,

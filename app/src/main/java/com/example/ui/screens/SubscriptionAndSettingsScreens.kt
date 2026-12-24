@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Logout
@@ -193,11 +194,13 @@ fun SubscriptionScreen(
     plansError: String? = null,
     onRefreshPlans: () -> Unit = {},
     razorpayConfigured: Boolean = false,
+    razorpayServerUrl: String = "",
     razorpayBusy: Boolean = false,
     razorpayStatusText: String? = null,
     razorpayError: String? = null,
     onStartRazorpayPayment: (planCode: String) -> Unit = {},
-    onClearRazorpayError: () -> Unit = {}
+    onClearRazorpayError: () -> Unit = {},
+    onSavePaymentServerUrl: (rawUrl: String, onResult: (Boolean, String) -> Unit) -> Unit = { _, _ -> }
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -234,6 +237,7 @@ fun SubscriptionScreen(
     var isSubmitting by remember { mutableStateOf(false) }
     var submitError by remember { mutableStateOf<String?>(null) }
     var previewReceiptPayment by remember { mutableStateOf<SubscriptionPaymentEntity?>(null) }
+    var showServerUrlDialog by remember { mutableStateOf(false) }
 
     // Zero-permission Android Photo Picker for payment screenshot upload
     val receiptPicker = rememberLauncherForActivityResult(
@@ -975,15 +979,82 @@ fun SubscriptionScreen(
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
                                             color = c.amberBg,
-                                            border = BorderStroke(1.dp, c.amber.copy(alpha = 0.3f)),
+                                            border = BorderStroke(1.dp, c.amber.copy(alpha = 0.35f)),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text(
-                                                text = "Razorpay server URL is not configured in this build yet. Set PAYMENT_API_BASE_URL in Secrets to enable instant checkout, or pay via UPI App / Scan QR.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = c.amber,
-                                                modifier = Modifier.padding(12.dp)
-                                            )
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Connect your AutoSaathi Vercel payment server URL once to enable instant Razorpay checkout (or set it in Admin Panel Settings so all drivers get it automatically).",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = c.amber
+                                                )
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        SoundEffectsManager.playTap(soundOn)
+                                                        onClearRazorpayError()
+                                                        showServerUrlDialog = true
+                                                    },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(48.dp)
+                                                        .testTag("razorpay_set_server_url_button")
+                                                ) {
+                                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Set Payment Server URL")
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = c.greenBg.copy(alpha = 0.65f),
+                                            border = BorderStroke(1.dp, c.green.copy(alpha = 0.3f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Verified,
+                                                    contentDescription = "Server connected",
+                                                    tint = c.green,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Razorpay Server Connected",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = c.green
+                                                    )
+                                                    Text(
+                                                        text = com.example.data.remote.RazorpayPaymentService.displayHost(razorpayServerUrl),
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        SoundEffectsManager.playTap(soundOn)
+                                                        showServerUrlDialog = true
+                                                    },
+                                                    modifier = Modifier.testTag("razorpay_edit_server_url_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Edit,
+                                                        contentDescription = "Change payment server URL",
+                                                        tint = c.green,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
 
@@ -1029,17 +1100,22 @@ fun SubscriptionScreen(
                                     }
 
                                     BigPrimaryButton(
-                                        text = if (razorpayBusy) {
-                                            "Processing..."
-                                        } else {
-                                            "Pay ${MoneyAndDates.formatPaise(totalPaise)} with Razorpay"
+                                        text = when {
+                                            razorpayBusy -> "Processing..."
+                                            !razorpayConfigured -> "Connect Server & Pay ${MoneyAndDates.formatPaise(totalPaise)}"
+                                            else -> "Pay ${MoneyAndDates.formatPaise(totalPaise)} with Razorpay"
                                         },
                                         icon = Icons.Rounded.CreditCard,
                                         loading = razorpayBusy,
                                         enabled = !razorpayBusy && selectedPlan.pricePaise >= 100L,
                                         onClick = {
                                             SoundEffectsManager.playTap(soundOn)
-                                            onStartRazorpayPayment(selectedPlan.code)
+                                            if (!razorpayConfigured) {
+                                                onClearRazorpayError()
+                                                showServerUrlDialog = true
+                                            } else {
+                                                onStartRazorpayPayment(selectedPlan.code)
+                                            }
                                         },
                                         modifier = Modifier.testTag("checkout_pay_razorpay_button")
                                     )
@@ -1709,6 +1785,88 @@ fun SubscriptionScreen(
                 }
             )
         }
+    }
+
+    if (showServerUrlDialog) {
+        var urlInput by remember(razorpayServerUrl) { mutableStateOf(razorpayServerUrl) }
+        var savingUrl by remember { mutableStateOf(false) }
+        var dialogError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { if (!savingUrl) showServerUrlDialog = false },
+            title = { Text("Payment Server URL", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter your deployed AutoSaathi admin panel URL from Vercel. Your Razorpay secret key stays strictly on the server.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = {
+                            urlInput = it
+                            dialogError = null
+                        },
+                        label = { Text("Server HTTPS URL") },
+                        placeholder = { Text("https://autosaathi-admin.vercel.app") },
+                        singleLine = true,
+                        enabled = !savingUrl,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("razorpay_server_url_input")
+                    )
+                    if (!dialogError.isNullOrBlank()) {
+                        Text(
+                            text = dialogError.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.red
+                        )
+                    }
+                    if (savingUrl) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text("Checking server connection...", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !savingUrl,
+                    onClick = {
+                        savingUrl = true
+                        dialogError = null
+                        onSavePaymentServerUrl(urlInput) { ok, msg ->
+                            savingUrl = false
+                            if (ok) {
+                                payMethod = 0
+                                showServerUrlDialog = false
+                            } else {
+                                dialogError = msg
+                            }
+                        }
+                    },
+                    modifier = Modifier.height(48.dp).testTag("razorpay_server_url_save_button")
+                ) {
+                    Text(if (urlInput.isBlank()) "Clear" else "Test & Save")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !savingUrl,
+                    onClick = { showServerUrlDialog = false },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
