@@ -1,0 +1,151 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-[#F6F6F4] text-zinc-950 antialiased dark:bg-obsidian-950 dark:text-zinc-100;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-zinc-200/90 bg-white shadow-card transition-all duration-200 dark:border-zinc-800/90 dark:bg-obsidian-900;
+  }
+
+  .card-dark {
+    @apply rounded-2xl border border-zinc-800 bg-obsidian-950 text-white shadow-lg;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-150 focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.97];
+  }
+
+  /* Blue — Primary Action */
+  .btn-primary,
+  .btn-blue {
+    @apply btn bg-blue-600 text-white shadow-sm hover:bg-blue-700 focus:ring-blue-500/40;
+  }
+
+  /* Green — Create / Approve / Success */
+  .btn-success,
+  .btn-green {
+    @apply btn bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 focus:ring-emerald-500/40;
+  }
+
+  /* Red — Delete / Reject / Block */
+  .btn-danger,
+  .btn-red {
+    @apply btn bg-red-600 text-white shadow-sm hover:bg-red-700 focus:ring-red-500/40;
+  }
+
+  /* Cyan — View / Refresh / Sync / Info */
+  .btn-cyan {
+    @apply btn bg-cyan-600 text-white shadow-sm hover:bg-cyan-700 focus:ring-cyan-500/40;
+  }
+
+  /* Orange — Accent CTA */
+  .btn-orange {
+    @apply btn bg-orange-500 text-white shadow-sm hover:bg-orange-600 focus:ring-orange-400/40;
+  }
+
+  /* Yellow — High-contrast highlight */
+  .btn-yellow {
+    @apply btn bg-yellow-400 text-zinc-950 shadow-sm hover:bg-yellow-300 focus:ring-yellow-400/50;
+  }
+
+  .btn-secondary {
+    @apply btn border border-zinc-300 bg-white text-zinc-800 hover:border-zinc-950 hover:bg-zinc-50 focus:ring-zinc-400/30 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-yellow-400 dark:hover:bg-zinc-800;
+  }
+
+  .btn-ghost {
+    @apply btn text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 focus:ring-zinc-400/30 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white;
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2 text-sm text-zinc-950 placeholder:text-zinc-400 transition focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-yellow-400 dark:focus:ring-yellow-400/20;
+  }
+
+  .label {
+    @apply mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400;
+  }
+
+  .table-th {
+    @apply whitespace-nowrap px-4 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400;
+  }
+
+  .table-td {
+    @apply px-4 py-3.5 text-sm text-zinc-700 dark:text-zinc-300;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-zinc-300 dark:bg-zinc-700;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-orange-400 dark:bg-yellow-500;
+}
+
+@keyframes modalBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalPanelIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes drawerIn {
+  from { opacity: 0; transform: translateX(100%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes toastProgress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.animate-modal-backdrop {
+  animation: modalBackdropIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-modal-panel {
+  animation: modalPanelIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-drawer-in {
+  animation: drawerIn 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-toast-in {
+  animation: toastIn 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-toast-progress {
+  transform-origin: left;
+  animation: toastProgress 4000ms linear forwards;
+}
