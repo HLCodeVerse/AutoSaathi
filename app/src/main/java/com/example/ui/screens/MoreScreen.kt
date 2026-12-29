@@ -577,6 +577,13 @@ fun MoreScreen(
                         MinimalDivider()
                         MinimalRowItem(
                             title = "Settings",
+                            trailingValue = when {
+                                isExpired -> "Expired"
+                                subscriptionEval.isTrial -> "Trial • Upgrade"
+                                else -> null
+                            },
+                            trailingColor = if (isExpired) c.red else c.amber,
+                            accentTint = if (isExpired) c.red else if (subscriptionEval.isTrial) c.accent else null,
                             icon = Icons.Rounded.Settings,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)

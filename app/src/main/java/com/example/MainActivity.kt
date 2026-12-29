@@ -64,6 +64,7 @@ import com.example.ui.screens.ExpensesScreen
 import com.example.ui.screens.FeesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MoreScreen
+import com.example.ui.screens.PaymentResultScreen
 import com.example.ui.screens.PinLockScreen
 import com.example.ui.screens.ReferAndEarnScreen
 import com.example.ui.screens.RemindersScreen
@@ -125,6 +126,7 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching { Checkout.preload(applicationContext) }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -151,6 +153,9 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
             ) {
                 val authBusy by vm.authBusy.collectAsStateWithLifecycle()
                 val authError by vm.authError.collectAsStateWithLifecycle()
+                val integrityVerdict = remember {
+                    com.example.security.AppIntegrityGuard.verify(this@MainActivity)
+                }
                 var showSplash by remember { mutableStateOf(true) }
                 var replaySplash by remember { mutableStateOf(false) }
 
@@ -171,6 +176,12 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                 }
 
                 when {
+                    !integrityVerdict.isTrusted -> {
+                        com.example.security.IntegrityBlockedScreen(
+                            verdict = integrityVerdict,
+                            onExitApp = { finishAffinity() }
+                        )
+                    }
                     showSplash || replaySplash -> {
                         SplashIntroScreen(
                             soundEnabled = prefs.soundEffectsEnabled,
@@ -181,6 +192,14 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                         )
                     }
                     prefs.driverId == null -> {
+                        val phoneAuthStep by vm.phoneAuthStep.collectAsStateWithLifecycle()
+                        val pendingPhone by vm.pendingPhone.collectAsStateWithLifecycle()
+                        val phoneAuthBusy by vm.phoneAuthBusy.collectAsStateWithLifecycle()
+                        val phoneAuthError by vm.phoneAuthError.collectAsStateWithLifecycle()
+                        val phoneAuthSuccessNotice by vm.phoneAuthSuccessNotice.collectAsStateWithLifecycle()
+                        val phoneAuthNotRegistered by vm.phoneAuthNotRegistered.collectAsStateWithLifecycle()
+                        val otpCooldownSeconds by vm.otpCooldownSeconds.collectAsStateWithLifecycle()
+
                         AuthScreen(
                             selectedLanguage = prefs.language,
                             busy = authBusy,
@@ -188,7 +207,20 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                             onSelectLanguage = vm::setLanguage,
                             onSignIn = vm::signIn,
                             onSignUp = vm::signUp,
-                            onClearError = vm::clearAuthError
+                            onClearError = vm::clearAuthError,
+                            phoneAuthStep = phoneAuthStep,
+                            pendingPhone = pendingPhone,
+                            phoneAuthBusy = phoneAuthBusy,
+                            phoneAuthError = phoneAuthError,
+                            phoneAuthSuccessNotice = phoneAuthSuccessNotice,
+                            phoneAuthNotRegistered = phoneAuthNotRegistered,
+                            otpCooldownSeconds = otpCooldownSeconds,
+                            onRequestWhatsAppOtp = vm::requestWhatsAppOtp,
+                            onVerifyWhatsAppOtp = vm::verifyWhatsAppOtp,
+                            onResendWhatsAppOtp = vm::resendWhatsAppOtp,
+                            onRegisterDriver = vm::registerDriverAccount,
+                            onBackToPhone = { vm.setPhoneAuthStep(com.example.ui.PhoneAuthStep.ENTER_PHONE) },
+                            onClearPhoneError = vm::clearPhoneAuthError
                         )
                     }
                     prefs.pinHash != null && !pinUnlocked -> {
@@ -218,9 +250,18 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
         try {
             val checkout = Checkout()
             checkout.setKeyID(order.keyId)
+            val cleanPhone = order.driverPhone.filter { it.isDigit() || it == '+' }.let { raw ->
+                val digitsOnly = raw.filter(Char::isDigit)
+                when {
+                    digitsOnly.length == 10 -> digitsOnly
+                    digitsOnly.length == 12 && digitsOnly.startsWith("91") -> "+$digitsOnly"
+                    raw.isNotBlank() -> raw
+                    else -> ""
+                }
+            }
             val options = JSONObject().apply {
                 put("name", order.merchantName.ifBlank { "AutoSaathi" })
-                put("description", order.description.ifBlank { order.planName })
+                put("description", order.description.ifBlank { "${order.planName.ifBlank { "Pro" }} Plan" })
                 put("order_id", order.orderId)
                 put("currency", order.currency.ifBlank { "INR" })
                 put("amount", order.amountPaise)
@@ -232,8 +273,8 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                     put("color", "#FF5E1A")
                 })
                 put("prefill", JSONObject().apply {
-                    if (order.driverEmail.isNotBlank()) put("email", order.driverEmail)
-                    if (order.driverPhone.isNotBlank()) put("contact", order.driverPhone)
+                    if (order.driverEmail.isNotBlank()) put("email", order.driverEmail.trim())
+                    if (cleanPhone.isNotBlank()) put("contact", cleanPhone)
                 })
                 put("notes", JSONObject().apply {
                     put("plan_code", order.planCode)
@@ -241,10 +282,11 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                 })
             }
             checkout.open(this, options)
+            activeViewModel?.onCheckoutSheetLaunched()
         } catch (e: Exception) {
             activeViewModel?.onRazorpaySdkError(
                 code = -1,
-                description = e.message ?: "Unable to open Razorpay checkout screen."
+                description = e.message ?: "Unable to open online checkout screen."
             )
         }
     }
@@ -303,7 +345,9 @@ private fun SchoolAutoShell(
     val razorpayStatusText by vm.razorpayStatusText.collectAsStateWithLifecycle()
     val razorpayError by vm.razorpayError.collectAsStateWithLifecycle()
     val razorpaySuccessMessage by vm.razorpaySuccessMessage.collectAsStateWithLifecycle()
+    val checkoutNotice by vm.checkoutNotice.collectAsStateWithLifecycle()
     val razorpayProcessingPaymentId by vm.razorpayProcessingPaymentId.collectAsStateWithLifecycle()
+    val paymentOutcome by vm.paymentOutcome.collectAsStateWithLifecycle()
     val referralInfo by vm.referralInfo.collectAsStateWithLifecycle()
     val referralLoading by vm.referralLoading.collectAsStateWithLifecycle()
     val referralError by vm.referralError.collectAsStateWithLifecycle()
@@ -359,6 +403,24 @@ private fun SchoolAutoShell(
                 onSkipVersion = vm::skipUpdateVersion,
                 onDismiss = vm::dismissUpdatePrompt
             )
+        }
+        return
+    }
+
+    // Full-screen Payment Outcome overlay (Success celebration -> Home, or Failed / Cancelled -> Retry)
+    paymentOutcome?.let { outcome ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            PaymentResultScreen(
+                outcome = outcome,
+                onGoHome = {
+                    vm.dismissPaymentOutcome()
+                    overlay = OverlayRoute.None
+                    currentTab = MainTab.HOME
+                },
+                onRetry = vm::retryFromPaymentOutcome,
+                onBackToPlans = vm::dismissPaymentOutcome
+            )
+            SnackbarHost(hostState = snackbarHostState)
         }
         return
     }
@@ -420,6 +482,7 @@ private fun SchoolAutoShell(
                 razorpayStatusText = razorpayStatusText,
                 razorpayError = razorpayError,
                 razorpaySuccessMessage = razorpaySuccessMessage,
+                checkoutNotice = checkoutNotice,
                 razorpayProcessingPaymentId = razorpayProcessingPaymentId,
                 onStartRazorpayPayment = vm::startRazorpayPayment,
                 onRetryVerifyPending = vm::retryVerifyPendingPayment,
@@ -654,6 +717,7 @@ private fun SchoolAutoShell(
                     razorpayStatusText = razorpayStatusText,
                     razorpayError = razorpayError,
                     razorpaySuccessMessage = razorpaySuccessMessage,
+                    checkoutNotice = checkoutNotice,
                     razorpayProcessingPaymentId = razorpayProcessingPaymentId,
                     onStartRazorpayPayment = vm::startRazorpayPayment,
                     onRetryVerifyPending = vm::retryVerifyPendingPayment,
@@ -710,7 +774,12 @@ private fun SchoolAutoShell(
                     referralCode = referralInfo.code,
                     walletBalancePaise = referralInfo.balancePaise,
                     directReferrals = referralInfo.directReferrals,
-                    onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn }
+                    onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn },
+                    subscriptionEval = subEval,
+                    activePlanCode = entitlements.planCode,
+                    activePlanName = entitlements.planName,
+                    entitlements = entitlements,
+                    onOpenSubscription = { overlay = OverlayRoute.Subscription }
                 )
                 OverlayRoute.RouteMap -> RouteMapScreen(
                     students = students,

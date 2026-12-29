@@ -66,6 +66,7 @@ class SchoolAutoRepository(
     fun observeUnresolvedConflictCount(): Flow<Int> = dao.observeUnresolvedConflictCount()
     fun observePlanConfig(): Flow<PlanConfigEntity?> = dao.observePlanConfig()
     fun observeSubscription(driverId: String): Flow<SubscriptionEntity?> = dao.observeSubscription(driverId)
+    suspend fun getSubscription(driverId: String): SubscriptionEntity? = dao.getSubscription(driverId)
     fun observeSubscriptionPayments(driverId: String): Flow<List<SubscriptionPaymentEntity>> =
         dao.observeSubscriptionPayments(driverId)
 

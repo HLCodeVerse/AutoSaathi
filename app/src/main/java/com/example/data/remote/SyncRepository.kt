@@ -43,6 +43,13 @@ import kotlinx.serialization.json.intOrNull
 @Serializable
 private data class IdRow(val id: String)
 
+sealed class DriverEligibility {
+    data class Approved(val driverId: String, val driverName: String) : DriverEligibility()
+    object NotRegistered : DriverEligibility()
+    data class NotApproved(val message: String) : DriverEligibility()
+    data class NetworkError(val message: String) : DriverEligibility()
+}
+
 class SyncRepository(
     private val context: Context,
     private val dao: SchoolAutoDao,
@@ -114,6 +121,212 @@ class SyncRepository(
             )
         }
         // Ensure driver row exists on Supabase immediately (fixes NOT_A_DRIVER for new & existing users)
+        if (isNetworkAvailable()) {
+            runCatching { ensureDriverRowSynced(forceCheck = true) }
+            runCatching { syncAll(userId) }
+        }
+        userId
+    }
+
+    /**
+     * Checks if a driver account exists for the given mobile number and verifies approval status.
+     * Unregistered or blocked drivers are blocked from receiving OTPs.
+     */
+    suspend fun checkDriverEligibility(phoneNumber: String): DriverEligibility = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
+        if (clean.length != 10) {
+            return@withContext DriverEligibility.NotApproved("Please enter a valid 10-digit mobile number.")
+        }
+        val email = "${clean}@autosaathi.in"
+        val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
+
+        val signInAttempt = runCatching {
+            client.auth.signInWith(Email) {
+                this.email = email
+                this.password = secret
+            }
+        }
+
+        if (signInAttempt.isFailure) {
+            val ex = signInAttempt.exceptionOrNull()
+            val msg = ex?.message.orEmpty()
+            if (ex is java.net.UnknownHostException ||
+                ex is java.net.ConnectException ||
+                ex is java.net.SocketTimeoutException ||
+                ex is io.ktor.client.plugins.HttpRequestTimeoutException ||
+                msg.contains("timeout", ignoreCase = true) ||
+                msg.contains("failed to connect", ignoreCase = true) ||
+                msg.contains("unable to resolve host", ignoreCase = true)
+            ) {
+                return@withContext DriverEligibility.NetworkError("Network connection issue. Please check your internet connection.")
+            }
+            return@withContext DriverEligibility.NotRegistered
+        }
+
+        val userId = client.auth.currentUserOrNull()?.id
+        if (userId == null) {
+            runCatching { client.auth.signOut() }
+            return@withContext DriverEligibility.NotRegistered
+        }
+
+        val sub = runCatching {
+            client.from("subscriptions").select {
+                filter { eq("driver_id", userId) }
+            }.decodeList<RemoteSubscription>().firstOrNull()
+        }.getOrNull()
+
+        val driver = runCatching {
+            client.from("drivers").select {
+                filter { eq("id", userId) }
+            }.decodeList<RemoteDriver>().firstOrNull()
+        }.getOrNull()
+
+        // Sign out probe session immediately so the driver is not authenticated until OTP is verified
+        runCatching { client.auth.signOut() }
+
+        if (sub?.isBlocked == true) {
+            return@withContext DriverEligibility.NotApproved(
+                "Your driver account has been suspended or blocked by administrator. Please contact support."
+            )
+        }
+
+        if (driver?.deletedAt != null) {
+            return@withContext DriverEligibility.NotApproved(
+                "Your driver account is inactive. Please contact support to reactivate."
+            )
+        }
+
+        val resolvedName = driver?.name.orEmpty()
+        DriverEligibility.Approved(userId, resolvedName)
+    }
+
+    /**
+     * Registers a new driver account with phone number, name, and vehicle number.
+     * Initializes the driver's profile in the database so they can subsequently log in via WhatsApp OTP.
+     */
+    suspend fun registerDriverWithPhone(
+        name: String,
+        phoneNumber: String,
+        vehicleNo: String = ""
+    ): Result<String> = runCatching {
+        val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
+        require(clean.length == 10) { "Please enter a valid 10-digit mobile number" }
+        require(name.trim().isNotBlank()) { "Please enter your full name" }
+
+        val email = "${clean}@autosaathi.in"
+        val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
+
+        // Verify if account already exists
+        val existingCheck = runCatching {
+            client.auth.signInWith(Email) {
+                this.email = email
+                this.password = secret
+            }
+        }
+
+        if (existingCheck.isSuccess) {
+            runCatching { client.auth.signOut() }
+            error("A driver account already exists for +91 . Please sign in with WhatsApp OTP.")
+        }
+
+        client.auth.signUpWith(Email) {
+            this.email = email
+            this.password = secret
+            data = kotlinx.serialization.json.buildJsonObject {
+                put("name", kotlinx.serialization.json.JsonPrimitive(name.trim()))
+                put("phone", kotlinx.serialization.json.JsonPrimitive(clean))
+                put("vehicle_no", kotlinx.serialization.json.JsonPrimitive(vehicleNo.trim()))
+            }
+        }
+
+        val user = client.auth.currentUserOrNull() ?: run {
+            client.auth.signInWith(Email) {
+                this.email = email
+                this.password = secret
+            }
+            client.auth.currentUserOrNull() ?: error("Driver registration failed. Please try again.")
+        }
+
+        val userId = user.id
+        val now = MoneyAndDates.nowMs()
+        val lang = prefs.current().language.code
+
+        dao.upsertDriver(
+            DriverEntity(
+                id = userId,
+                name = name.trim(),
+                phone = clean,
+                vehicleNo = vehicleNo.trim(),
+                upiId = "",
+                language = lang,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+
+        if (isNetworkAvailable()) {
+            runCatching { ensureDriverRowSynced(forceCheck = true) }
+            runCatching { refreshSubscriptionAndServerTime(userId) }
+        }
+
+        // Sign out after registration so driver verifies via WhatsApp OTP on login
+        runCatching { client.auth.signOut() }
+
+        userId
+    }
+
+    /**
+     * Authenticates an already-registered driver using their verified WhatsApp phone number.
+     * Refuses entry if driver is not registered or is blocked.
+     */
+    suspend fun signInWithPhone(phoneNumber: String, driverName: String = ""): Result<String> = runCatching {
+        val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
+        require(clean.length == 10) { "Valid 10-digit phone number is required" }
+        val email = "${clean}@autosaathi.in"
+        val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
+
+        val signInAttempt = runCatching {
+            client.auth.signInWith(Email) {
+                this.email = email
+                this.password = secret
+            }
+        }
+
+        val userId = if (signInAttempt.isSuccess) {
+            client.auth.currentUserOrNull()?.id ?: error("Could not read authenticated user ID")
+        } else {
+            error("Driver account not found. Please register as a driver first.")
+        }
+
+        // Verify driver is approved (not blocked)
+        val sub = runCatching {
+            client.from("subscriptions").select {
+                filter { eq("driver_id", userId) }
+            }.decodeList<RemoteSubscription>().firstOrNull()
+        }.getOrNull()
+
+        if (sub?.isBlocked == true) {
+            runCatching { client.auth.signOut() }
+            error("Your driver account is blocked or awaiting approval. Please contact administrator.")
+        }
+
+        prefs.setSession(userId, email)
+        val existing = dao.getDriver(userId)
+        val now = MoneyAndDates.nowMs()
+        val lang = prefs.current().language.code
+        val resolvedName = driverName.trim().ifBlank { existing?.name?.ifBlank { "Auto Driver" } ?: "Auto Driver" }
+        dao.upsertDriver(
+            DriverEntity(
+                id = userId,
+                name = resolvedName,
+                phone = clean,
+                vehicleNo = existing?.vehicleNo.orEmpty(),
+                upiId = existing?.upiId.orEmpty(),
+                language = lang,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now
+            )
+        )
         if (isNetworkAvailable()) {
             runCatching { ensureDriverRowSynced(forceCheck = true) }
             runCatching { syncAll(userId) }

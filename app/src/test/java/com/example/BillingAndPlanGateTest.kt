@@ -270,4 +270,19 @@ class BillingAndPlanGateTest {
         assertEquals(5000L, clamped.totalPaise)
         assertEquals(1, clamped.durationDays)
     }
+
+    @Test
+    fun gatewayErrorSanitizerExtractsMessageAndHidesGatewayBranding() {
+        val rawJson = """{"error":{"code":"BAD_REQUEST_ERROR","description":"Payment cancelled by user on Razorpay checkout"}}"""
+        val sanitized = com.example.data.remote.ReferralWalletService.sanitizeGatewayErrorText(rawJson)
+        assertFalse(sanitized.contains("razorpay", ignoreCase = true))
+        assertTrue(sanitized.contains("cancelled by user", ignoreCase = true))
+
+        val mappedConfigErr = com.example.data.remote.ReferralWalletService.mapEdgePayError(
+            rawCode = "RAZORPAY_NOT_CONFIGURED",
+            rawMessage = "Razorpay keys missing"
+        )
+        assertFalse(mappedConfigErr.contains("razorpay", ignoreCase = true))
+        assertTrue(mappedConfigErr.contains("Online payments", ignoreCase = true))
+    }
 }

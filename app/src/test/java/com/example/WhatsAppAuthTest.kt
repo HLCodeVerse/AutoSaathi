@@ -1,0 +1,87 @@
+package com.example
+
+import com.example.data.remote.DriverEligibility
+import com.example.domain.PhoneNumberHelper
+import com.example.domain.SecurityUtils
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WhatsAppAuthTest {
+
+    @Test
+    fun normalizeTo10Digits_handlesVariousFormats() {
+        // Standard 10 digits
+        assertEquals("9876543210", PhoneNumberHelper.normalizeTo10Digits("9876543210"))
+
+        // With +91 country prefix
+        assertEquals("9876543210", PhoneNumberHelper.normalizeTo10Digits("+919876543210"))
+
+        // With spaces and formatting
+        assertEquals("9876543210", PhoneNumberHelper.normalizeTo10Digits("+91 98765 43210"))
+        assertEquals("9876543210", PhoneNumberHelper.normalizeTo10Digits("98765-43210"))
+
+        // With leading 0 (trunk prefix)
+        assertEquals("9876543210", PhoneNumberHelper.normalizeTo10Digits("09876543210"))
+
+        // With 91 prefix without plus
+        assertEquals("9876543210", PhoneNumberHelper.normalizeTo10Digits("919876543210"))
+    }
+
+    @Test
+    fun formatDisplay_formats10DigitsNicely() {
+        assertEquals("+91 98765 43210", PhoneNumberHelper.formatDisplay("9876543210"))
+        assertEquals("+91 98765 43210", PhoneNumberHelper.formatDisplay("+919876543210"))
+        assertEquals("123", PhoneNumberHelper.formatDisplay("123"))
+    }
+
+    @Test
+    fun derivePhoneSecret_isDeterministicAndSecure() {
+        val phoneA = "9876543210"
+        val phoneB = "9876543211"
+
+        val secretA1 = SecurityUtils.derivePhoneSecret(phoneA)
+        val secretA2 = SecurityUtils.derivePhoneSecret(phoneA)
+        val secretB = SecurityUtils.derivePhoneSecret(phoneB)
+
+        // Idempotent
+        assertEquals(secretA1, secretA2)
+
+        // Distinct across different phones
+        assertNotEquals(secretA1, secretB)
+
+        // Sufficient length and entropy for Supabase Auth password requirements
+        assertTrue("Secret must be >= 16 chars", secretA1.length >= 16)
+        assertTrue("Secret must contain lowercase", secretA1.any { it.isLowerCase() })
+        assertTrue("Secret must contain uppercase", secretA1.any { it.isUpperCase() })
+        assertTrue("Secret must contain digit", secretA1.any { it.isDigit() })
+    }
+
+    @Test
+    fun generateSecureOtp_producesValid6Digits() {
+        val otp = SecurityUtils.generateSecureOtp()
+        assertEquals(6, otp.length)
+        assertTrue("OTP must be all digits", otp.all { it.isDigit() })
+
+        // Generate multiple to ensure diversity
+        val otpSet = (1..10).map { SecurityUtils.generateSecureOtp() }.toSet()
+        assertTrue("Multiple OTPs should not all be identical", otpSet.size > 1)
+    }
+
+    @Test
+    fun driverEligibility_statesRepresentApprovalAndRegistration() {
+        val approved = DriverEligibility.Approved("d-123", "Ramesh Sahu")
+        assertEquals("d-123", approved.driverId)
+        assertEquals("Ramesh Sahu", approved.driverName)
+
+        val notRegistered = DriverEligibility.NotRegistered
+        assertTrue(notRegistered is DriverEligibility)
+
+        val blocked = DriverEligibility.NotApproved("Account suspended by admin")
+        assertEquals("Account suspended by admin", blocked.message)
+
+        val netErr = DriverEligibility.NetworkError("No internet connection")
+        assertEquals("No internet connection", netErr.message)
+    }
+}

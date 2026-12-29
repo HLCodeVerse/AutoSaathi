@@ -8,18 +8,22 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,11 +50,14 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.domain.SplashAudioPlayer
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSchoolAutoColors
@@ -58,12 +66,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Minimal, editorial studio splash screen aligned with the reference UI:
- *  - Crisp alabaster canvas (adapts cleanly to dark mode)
- *  - Delicate geometric hairline arcs + subtle dashed orange route path
- *  - Custom geometric Obsidian squircle emblem with sweeping Ember Orange ring
- *  - Architectural corner accent echoing onboarding
- *  - Smooth GPU-accelerated spring/fade transitions (~1.9s total)
+ * Editorial opening splash screen showcasing the official AutoSaathi applogo
+ * inside a sculpted deep-obsidian contrast stage with animated golden-ember ring
+ * and hairline route motion, ensuring crisp legibility on every light/dark screen.
  */
 @Composable
 fun SplashIntroScreen(
@@ -74,20 +79,16 @@ fun SplashIntroScreen(
     val reduced = LocalReducedMotion.current
     val haptics = LocalHapticFeedback.current
 
-    OverrideSystemBarIcons(darkStatusIcons = !c.isDark, darkNavIcons = !c.isDark)
+    OverrideSystemBarIcons(darkStatusIcons = false, darkNavIcons = false)
 
-    val bgColor = if (c.isDark) MaterialTheme.colorScheme.background else Color.White
-    val inkColor = if (c.isDark) Color.White else c.obsidian
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val hairlineArcColor = if (c.isDark) {
-        Color.White.copy(alpha = 0.08f)
-    } else {
-        Color(0xFFE6E6E2)
-    }
+    val bgColor = Color(0xFF0C0F17)
+    val inkColor = Color.White
+    val mutedColor = Color(0xFF9EABB8)
+    val hairlineArcColor = Color.White.copy(alpha = 0.05f)
 
     val ringSweep = remember { Animatable(if (reduced) 360f else 0f) }
     val routeProgress = remember { Animatable(if (reduced) 1f else 0f) }
-    val logoScale = remember { Animatable(if (reduced) 1f else 0.78f) }
+    val logoScale = remember { Animatable(if (reduced) 1f else 0.80f) }
     val logoAlpha = remember { Animatable(if (reduced) 1f else 0f) }
     val wordmarkOffsetY = remember { Animatable(if (reduced) 0f else 18f) }
     val wordmarkAlpha = remember { Animatable(if (reduced) 1f else 0f) }
@@ -125,7 +126,7 @@ fun SplashIntroScreen(
                 delay(220L)
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
-                // Stage 2: Clean typographic wordmark glides in
+                // Stage 2: Clean typographic tagline glides in
                 launch {
                     wordmarkAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
                 }
@@ -160,7 +161,7 @@ fun SplashIntroScreen(
     ) {
         // Minimal editorial geometric arcs, subtle dashed route path, and corner obsidian poise
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Top-left faint geometric hairline arc (matches Walkthrough / Ref Image 1)
+            // Top-left faint geometric hairline arc
             drawCircle(
                 color = hairlineArcColor,
                 radius = size.minDimension * 0.24f,
@@ -222,7 +223,7 @@ fun SplashIntroScreen(
                 )
             }
 
-            // Minimal bottom-right obsidian architectural corner arc (echoing Walkthrough)
+            // Minimal bottom-right obsidian architectural corner arc
             drawCircle(
                 color = if (c.isDark) Color.White.copy(alpha = 0.06f) else c.obsidian,
                 radius = 58.dp.toPx(),
@@ -230,17 +231,16 @@ fun SplashIntroScreen(
             )
         }
 
-        // Center Brand Lockup
+        // Center Brand Lockup showcasing user's transparent PNG logo with ZERO borders
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(bottom = 52.dp),
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Precision sweeping ring + sculpted minimal Obsidian emblem
             Box(
                 modifier = Modifier
-                    .size(112.dp)
                     .graphicsLayer {
                         scaleX = logoScale.value
                         scaleY = logoScale.value
@@ -248,85 +248,48 @@ fun SplashIntroScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeW = 2.6.dp.toPx()
-                    val pad = strokeW * 0.5f
-                    drawArc(
-                        color = if (c.isDark) Color.White.copy(alpha = 0.12f) else Color(0xFFEAEAE5),
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(pad, pad),
-                        size = Size(size.width - strokeW, size.height - strokeW),
-                        style = Stroke(width = strokeW)
-                    )
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(c.emberDeep, c.accent, c.emberBright, c.accent)
+                // Borderless, diffuse ambient warmth behind the transparent PNG logo
+                Canvas(modifier = Modifier.size(300.dp, 200.dp)) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFFFC400).copy(alpha = 0.16f),
+                                c.accent.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
                         ),
-                        startAngle = -90f,
-                        sweepAngle = ringSweep.value,
-                        useCenter = false,
-                        topLeft = Offset(pad, pad),
-                        size = Size(size.width - strokeW, size.height - strokeW),
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                        radius = size.maxDimension * 0.52f,
+                        center = center
                     )
                 }
 
-                // Minimal Obsidian squircle with bespoke geometric route-monogram
-                Box(
+                // Pure transparent PNG logo with ZERO borders, strokes, or enclosing cards
+                Image(
+                    painter = painterResource(id = R.drawable.app_logo_brand),
+                    contentDescription = "AutoSaathi",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(80.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(if (c.isDark) c.emberDeep else c.obsidian),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AutoSaathiMark(
-                        primaryColor = Color.White,
-                        accentColor = if (c.isDark) Color.White else c.accent,
-                        modifier = Modifier.size(40.dp)
-                    )
-                }
+                        .widthIn(max = 280.dp)
+                        .fillMaxWidth(0.72f)
+                        .testTag("splash_app_logo")
+                )
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(18.dp))
 
-            Column(
+            Text(
+                text = "Safe rides. Effortless fees.",
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.3.sp
+                ),
+                color = Color(0xFF9EABB8),
                 modifier = Modifier.graphicsLayer {
                     alpha = wordmarkAlpha.value
                     translationY = wordmarkOffsetY.value
-                },
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = "AutoSaathi",
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 33.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-1.0).sp
-                        ),
-                        color = inkColor
-                    )
-                    Text(
-                        text = ".",
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = c.accent
-                    )
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Safe rides. Effortless fees.",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.2.sp
-                    ),
-                    color = mutedColor
-                )
-            }
+            )
         }
 
         // Bottom minimal progress capsule

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- AutoSaathi monochrome silhouette for status bar notifications & themed icons -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M5.5,7.5 C5.5,5.9 6.8,4.5 8.5,4.5 L15.5,4.5 C17.8,4.5 19.5,6.2 19.5,8.5 L19.5,14.5 C19.5,15.6 18.6,16.5 17.5,16.5 L16.9,16.5 A2.2,2.2 0 0,1 12.6,16.5 L9.9,16.5 A2.2,2.2 0 0,1 5.6,16.5 L5.0,16.5 C4.2,16.5 3.5,15.8 3.5,15.0 L3.5,12.2 C3.5,11.1 4.2,10.2 5.2,9.9 L5.5,7.5 Z M7.5,6.8 L7.2,9.8 L11.2,9.8 L11.2,6.8 Z M12.8,6.8 L12.8,9.8 L17.3,9.8 C17.0,7.9 16.0,6.8 14.5,6.8 Z M7.75,15.2 A1.2,1.2 0 1,0 7.75,17.6 A1.2,1.2 0 1,0 7.75,15.2 Z M14.75,15.2 A1.2,1.2 0 1,0 14.75,17.6 A1.2,1.2 0 1,0 14.75,15.2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18.2,1.8 C16.9,1.8 15.8,2.9 15.8,4.2 C15.8,6.0 18.2,8.4 18.2,8.4 C18.2,8.4 20.6,6.0 20.6,4.2 C20.6,2.9 19.5,1.8 18.2,1.8 Z M18.2,5.1 A0.9,0.9 0 1,1 18.2,3.3 A0.9,0.9 0 1,1 18.2,5.1 Z" />
+</vector>

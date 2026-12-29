@@ -146,6 +146,22 @@ object ReferralWalletService {
     fun isValidReferralCode(raw: String): Boolean =
         REFERRAL_CODE_REGEX.matches(raw.trim().uppercase())
 
+    fun sanitizeGatewayErrorText(raw: String?): String {
+        val clean = raw?.trim().orEmpty()
+        if (clean.isBlank()) return ""
+        val extracted = if (clean.startsWith("{")) {
+            val root = runCatching { json.parseToJsonElement(clean) as? JsonObject }.getOrNull()
+            val errObj = root?.get("error") as? JsonObject ?: root
+            (errObj?.get("description") ?: errObj?.get("message") ?: errObj?.get("reason"))
+                ?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        } else {
+            clean
+        }
+        return extracted
+            .replace(Regex("\\brazorpay\\b", RegexOption.IGNORE_CASE), "online checkout")
+            .trim()
+    }
+
     fun mapEdgePayError(rawCode: String?, rawMessage: String? = null): String {
         val code = rawCode?.trim()?.uppercase().orEmpty()
         val msgUpper = rawMessage?.trim()?.uppercase().orEmpty()
@@ -158,7 +174,7 @@ object ReferralWalletService {
                 candidate.contains("INVALID_PLAN") ->
                     "Selected plan is no longer available. Please refresh plans and pick another."
                 candidate.contains("RAZORPAY_NOT_CONFIGURED") ->
-                    "Online payments aren't enabled yet. Please add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Supabase Edge Function Secrets."
+                    "Online payments aren't enabled on the server yet. Please contact AutoSaathi support."
                 candidate.contains("UNAUTHORIZED") || candidate.contains("INVALID JWT") || candidate.contains("JWT") ->
                     "Session expired. Please sign in again to continue."
                 candidate.contains("PAYMENT_NOT_FOUND") ->
@@ -167,7 +183,7 @@ object ReferralWalletService {
             }
         }
         if (matched != null) return matched
-        val cleanMsg = rawMessage?.trim().orEmpty()
+        val cleanMsg = sanitizeGatewayErrorText(rawMessage)
         return cleanMsg.ifBlank { "Payment request failed. Please check your internet connection and retry." }
     }
 

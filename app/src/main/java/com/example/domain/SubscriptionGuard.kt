@@ -22,9 +22,10 @@ object SubscriptionGuard {
         currentElapsedRealtimeMs: Long,
         lastOnlineCheckMs: Long?,
         isNewLocalAccount: Boolean = false,
-        hasApprovedPayment: Boolean = false
+        hasApprovedPayment: Boolean = false,
+        integrityTrusted: Boolean = true
     ): SubscriptionEvaluation {
-        if (isBlocked) {
+        if (isBlocked || !integrityTrusted) {
             return SubscriptionEvaluation(
                 status = SubscriptionAccessStatus.BLOCKED,
                 isReadOnly = true,

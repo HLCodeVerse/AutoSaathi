@@ -33,4 +33,25 @@ object SecurityUtils {
         md.update(pin.toByteArray(Charsets.UTF_8))
         return md.digest()
     }
+
+    /**
+     * Derives a deterministic internal credential for phone-based Supabase Auth accounts.
+     */
+    fun derivePhoneSecret(phone: String): String {
+        val clean = phone.filter(Char::isDigit).takeLast(10)
+        val salt = "autosaathi_driver_secure_v2_"
+        val md = MessageDigest.getInstance("SHA-256")
+        val digest = md.digest("$salt$clean".toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { "%02x".format(it) }
+        return "As#" + hex.take(16) + "!9"
+    }
+
+    /**
+     * Generates a 6-digit cryptographic verification OTP.
+     */
+    fun generateSecureOtp(): String {
+        val rng = SecureRandom()
+        val num = rng.nextInt(900_000) + 100_000
+        return num.toString()
+    }
 }

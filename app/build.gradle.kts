@@ -38,6 +38,14 @@ android {
       ).trim().trim('"').replace("\\", "\\\\").replace("\"", "\\\"")
     buildConfigField("String", "PAYMENT_API_BASE_URL", "\"$rawPaymentApiUrl\"")
 
+    val rawReleaseCertSha = (
+      envProps.getProperty("RELEASE_CERT_SHA256")
+        ?: System.getenv("RELEASE_CERT_SHA256")
+        ?: (project.findProperty("RELEASE_CERT_SHA256") as String?)
+        ?: ""
+      ).trim().trim('"').replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "RELEASE_CERT_SHA256", "\"$rawReleaseCertSha\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -62,7 +70,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -140,6 +149,7 @@ dependencies {
   implementation(libs.osmdroid.android)
   implementation(libs.zxing.core)
   implementation(libs.razorpay.checkout)
+  implementation(libs.play.services.auth)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)

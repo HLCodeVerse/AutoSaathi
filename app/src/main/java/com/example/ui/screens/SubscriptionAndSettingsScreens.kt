@@ -1,12 +1,17 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.CircularProgressIndicator
-import coil.compose.AsyncImage
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -38,51 +43,48 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Payment
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Verified
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.ContextCompat
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import com.example.data.remote.GeminiAssistantService
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +98,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,28 +106,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import android.widget.Toast
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.CardGiftcard
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.Chat
-import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.Policy
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.R
@@ -135,6 +135,7 @@ import com.example.data.local.SubscriptionPlanConfig
 import com.example.data.local.SyncConflictEntity
 import com.example.data.local.UserPrefs
 import com.example.data.remote.AppUpdateInfo
+import com.example.data.remote.GeminiAssistantService
 import com.example.data.remote.UpdateUiState
 import com.example.domain.AppLanguage
 import com.example.domain.AppThemeStyle
@@ -143,19 +144,21 @@ import com.example.domain.BiometricAuthHelper
 import com.example.domain.CardStyle
 import com.example.domain.IntentHelpers
 import com.example.domain.MoneyAndDates
+import com.example.domain.PlanEntitlements
 import com.example.domain.SoundEffectsManager
+import com.example.domain.SubscriptionAccessStatus
 import com.example.domain.SubscriptionBilling
 import com.example.domain.SubscriptionEvaluation
 import com.example.domain.SyncStatusState
 import com.example.domain.TemplateFormatter
 import com.example.domain.TemplateType
 import com.example.domain.ThemeMode
-import com.example.domain.UpiQrGenerator
 import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.BouncyCard
 import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.LanguageSelectorChips
 import com.example.ui.components.LiveAnnouncementBanner
+import com.example.ui.components.PulsingStatusDot
 import com.example.ui.components.StaggeredReveal
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AutoYellow
@@ -171,7 +174,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SubscriptionScreen(
     planConfig: PlanConfigEntity,
@@ -184,7 +189,7 @@ fun SubscriptionScreen(
         planCode: String,
         receiptUri: Uri?,
         onDone: (Boolean) -> Unit
-    ) -> Unit,
+    ) -> Unit = { _, _, _, _, _, cb -> cb(false) },
     onRefreshSync: () -> Unit,
     onBack: () -> Unit,
     isLockedMode: Boolean = false,
@@ -202,6 +207,7 @@ fun SubscriptionScreen(
     razorpayStatusText: String? = null,
     razorpayError: String? = null,
     razorpaySuccessMessage: String? = null,
+    checkoutNotice: String? = null,
     razorpayProcessingPaymentId: String? = null,
     onStartRazorpayPayment: (planCode: String, useWallet: Boolean) -> Unit = { _, _ -> },
     onRetryVerifyPending: () -> Unit = {},
@@ -219,12 +225,12 @@ fun SubscriptionScreen(
         cm?.setPrimaryClip(ClipData.newPlainText("AutoSaathi", text))
     }
 
-    var liveNowMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(eval.expiryEpochMs, eval.isReadOnly) {
         if (!eval.isReadOnly && eval.expiryEpochMs != null) {
             while (true) {
                 liveNowMs = System.currentTimeMillis()
-                kotlinx.coroutines.delay(1000L)
+                delay(1000L)
             }
         }
     }
@@ -240,27 +246,8 @@ fun SubscriptionScreen(
                 ?: availablePlans.firstOrNull()?.code.orEmpty()
         )
     }
-    var payMethod by remember {
-        mutableIntStateOf(0) // 0 = Razorpay Instant (autosaathi-pay), 1 = UPI App, 2 = Scan QR
-    }
     var useWalletBalance by remember(walletBalancePaise) {
         mutableStateOf(walletBalancePaise > 0L)
-    }
-    var utrText by remember { mutableStateOf("") }
-    var receiptUri by remember { mutableStateOf<Uri?>(null) }
-    var isSubmitting by remember { mutableStateOf(false) }
-    var submitError by remember { mutableStateOf<String?>(null) }
-    var previewReceiptPayment by remember { mutableStateOf<SubscriptionPaymentEntity?>(null) }
-
-    // Zero-permission Android Photo Picker for payment screenshot upload
-    val receiptPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { picked ->
-        if (picked != null) {
-            receiptUri = picked
-            submitError = null
-            SoundEffectsManager.playTap(soundOn)
-        }
     }
 
     val selectedPlan = availablePlans.firstOrNull { it.code == selectedPlanCode } ?: availablePlans.firstOrNull()
@@ -277,31 +264,15 @@ fun SubscriptionScreen(
         minOf(walletBalancePaise, totalPaise)
     } else 0L
     val payableAfterWalletPaise = (totalPaise - walletAppliedPaise).coerceAtLeast(0L)
-    val selectedMonths = selectedPlan?.let { ((it.durationDays + 15) / 30).coerceAtLeast(1) } ?: 1
     val projectedEndDate = remember(selectedPlan?.durationDays) {
         val days = selectedPlan?.durationDays ?: 30
         LocalDate.now().plusDays(days.toLong())
             .format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
     }
 
-    val hasOwnerUpi = planConfig.ownerUpiId.isNotBlank()
-    val qrPaymentNote = remember(planConfig.upiQrNote, selectedPlan?.name) {
-        planConfig.upiQrNote.ifBlank { "AutoSaathi ${selectedPlan?.name.orEmpty()}".trim() }
+    val approvedPayments = remember(payments) {
+        payments.filter { it.status.equals("approved", ignoreCase = true) }
     }
-    val upiUri = remember(planConfig.ownerUpiId, planConfig.ownerName, totalPaise, qrPaymentNote, selectedPlan) {
-        if (hasOwnerUpi && selectedPlan != null && totalPaise > 0L) {
-            UpiQrGenerator.buildUpiUri(
-                planConfig.ownerUpiId,
-                planConfig.ownerName,
-                totalPaise,
-                qrPaymentNote
-            )
-        } else ""
-    }
-    val qrBitmap = remember(upiUri) {
-        if (upiUri.isNotEmpty()) UpiQrGenerator.generateQrBitmap(upiUri, 520) else null
-    }
-    val latestPending = payments.firstOrNull { it.status.equals("pending", ignoreCase = true) }
 
     Column(
         modifier = Modifier
@@ -311,7 +282,7 @@ fun SubscriptionScreen(
     ) {
         EditorialTopBar(
             title = if (isLockedMode) "Unlock AutoSaathi" else s.subscription,
-            subtitle = if (isLockedMode) "Select a plan, pay & upload receipt" else "Live plans synced from database",
+            subtitle = if (isLockedMode) "Choose a plan & pay online to continue" else "Simple plans • Instant online activation",
             onBack = if (!isLockedMode) onBack else null,
             trailing = {
                 IconButton(
@@ -352,980 +323,197 @@ fun SubscriptionScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-
-            // Live DB-driven announcement banner (shown when enabled by owner in Settings Studio)
-            if (planConfig.announcementActive && planConfig.announcementText.isNotBlank()) {
-                item {
-                    LiveAnnouncementBanner(text = planConfig.announcementText)
-                }
-            }
-
-            // Status / Expiry Hero Card
-            item {
-                StaggeredReveal(index = 0) {
-                    val isExpiredOrLocked = isLockedMode || eval.isReadOnly
-                    val isExpiringSoon = !isExpiredOrLocked && (eval.expiresSoon || eval.daysRemaining <= 7L)
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = when {
-                            isExpiredOrLocked -> c.redBg
-                            isExpiringSoon -> c.amberBg
-                            else -> c.heroBanner
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            when {
-                                isExpiredOrLocked -> c.red.copy(alpha = 0.28f)
-                                isExpiringSoon -> c.amber.copy(alpha = 0.35f)
-                                else -> Color.Transparent
-                            }
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val fgColor = when {
-                            isExpiredOrLocked -> c.red
-                            isExpiringSoon -> c.amber
-                            else -> c.heroContent
-                        }
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.img_pro_crown_1797938749535),
-                                    contentDescription = s.subscription,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(58.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    val isPendingReview = eval.isTrial && latestPending != null
-                                    val resolvedTierName = when {
-                                        isExpiredOrLocked -> "Plan Expired"
-                                        isPendingReview -> "Verification Pending"
-                                        eval.isTrial -> "Trial User"
-                                        activePlanName.isNotBlank() -> "${activePlanName.trim()} User"
-                                        activePlanCode.isNotBlank() -> "${activePlanCode.replace('_', ' ').replaceFirstChar { it.uppercase() }} User"
-                                        else -> "Active Member"
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = fgColor.copy(alpha = 0.16f)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isExpiredOrLocked) Icons.Rounded.Lock else Icons.Rounded.Verified,
-                                                contentDescription = null,
-                                                tint = fgColor,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Text(
-                                                text = resolvedTierName.uppercase(),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = fgColor
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = when {
-                                            isExpiredOrLocked -> "App Locked • Renew Now"
-                                            isPendingReview -> "Payment Under Review"
-                                            isExpiringSoon -> "Renewal Reminder"
-                                            eval.isTrial -> "You are on Free Trial"
-                                            else -> "You are a ${activePlanName.ifBlank { activePlanCode.replaceFirstChar { it.uppercase() } }} Member"
-                                        },
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = fgColor
-                                    )
-                                    val expiryLabel = eval.expiryEpochMs?.let {
-                                        "Ends on ${MoneyAndDates.formatTimestamp(it).substringBefore(',')}"
-                                    }
-                                    Text(
-                                        text = if (isExpiredOrLocked) {
-                                            "Your records are safe. Pay owner UPI & upload receipt to unlock."
-                                        } else {
-                                            buildString {
-                                                append("${eval.daysRemaining} day(s) left")
-                                                if (!expiryLabel.isNullOrBlank()) append(" • $expiryLabel")
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = fgColor.copy(alpha = 0.9f)
-                                    )
-                                }
-                            }
-                            if (!isExpiredOrLocked && eval.expiryEpochMs != null) {
-                                val remMs = (eval.expiryEpochMs - liveNowMs).coerceAtLeast(0L)
-                                val d = remMs / 86_400_000L
-                                val h = (remMs % 86_400_000L) / 3_600_000L
-                                val m = (remMs % 3_600_000L) / 60_000L
-                                val sec = (remMs % 60_000L) / 1000L
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = fgColor.copy(alpha = 0.14f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Time remaining",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = fgColor.copy(alpha = 0.9f)
-                                        )
-                                        Text(
-                                            text = String.format(java.util.Locale.ENGLISH, "%dd %02dh %02dm %02ds", d, h, m, sec),
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                fontFeatureSettings = "tnum"
-                                            ),
-                                            color = fgColor
-                                        )
-                                    }
-                                }
-                            }
-                            if (selectedPlan != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = fgColor.copy(alpha = 0.12f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Selected: ${selectedPlan.name}",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = fgColor
-                                        )
-                                        Text(
-                                            text = if (billing.hasGst) {
-                                                "${MoneyAndDates.formatPaise(totalPaise)} incl. ${billing.gstLabel} GST"
-                                            } else {
-                                                "${MoneyAndDates.formatPaise(totalPaise)} / ${selectedPlan.durationDays}d"
-                                            },
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = fgColor
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                if (planConfig.announcementActive && planConfig.announcementText.isNotBlank()) {
+                    item {
+                        LiveAnnouncementBanner(text = planConfig.announcementText)
                     }
                 }
-            }
 
-            // Live Pending Verification Tracker
-            if (latestPending != null) {
+                // Modern Ember / Obsidian Editorial Plan Hero Card
                 item {
-                    StaggeredReveal(index = 1) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = c.amberBg,
-                            border = BorderStroke(1.2.dp, c.amber.copy(alpha = 0.35f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = c.amber)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "Verification Pending",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = c.amber
-                                        )
-                                        Text(
-                                            "Once verified, AutoSaathi unlocks automatically.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = c.amber.copy(alpha = 0.9f)
-                                        )
-                                    }
+                    StaggeredReveal(index = 0) {
+                        val isExpiredOrLocked = isLockedMode || eval.isReadOnly
+                        val isGraceOrExpiring = !isExpiredOrLocked && (eval.status == SubscriptionAccessStatus.GRACE || eval.expiresSoon || eval.daysRemaining <= 7L)
+                        val gradientBrush = when {
+                            isExpiredOrLocked -> Brush.linearGradient(
+                                colors = listOf(Color(0xFF471219), Color(0xFF280D12), Color(0xFF1A090D))
+                            )
+                            eval.isTrial || isGraceOrExpiring -> Brush.linearGradient(
+                                colors = listOf(c.emberDeep, Color(0xFF2B1710), c.heroBanner)
+                            )
+                            else -> Brush.linearGradient(
+                                colors = listOf(Color(0xFF0E2B22), c.heroBanner, Color(0xFF1C1726))
+                            )
+                        }
+                        val accentBadgeColor = when {
+                            isExpiredOrLocked -> Color(0xFFFF6B6B)
+                            eval.isTrial || isGraceOrExpiring -> Color(0xFFFFB74D)
+                            else -> Color(0xFF00E5A0)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(gradientBrush)
+                                .drawBehind {
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(accentBadgeColor.copy(alpha = 0.24f), Color.Transparent),
+                                            center = Offset(size.width * 0.90f, size.height * 0.14f),
+                                            radius = size.width * 0.56f
+                                        ),
+                                        radius = size.width * 0.56f,
+                                        center = Offset(size.width * 0.90f, size.height * 0.14f)
+                                    )
                                 }
+                                .padding(18.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    val thumbModel = latestPending.localReceiptPath?.takeIf { File(it).exists() }
-                                    if (thumbModel != null) {
-                                        AsyncImage(
-                                            model = File(thumbModel),
-                                            contentDescription = "Submitted payment receipt",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(56.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            "UTR: ${latestPending.utr}",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = c.amber
-                                        )
-                                        Text(
-                                            "${MoneyAndDates.formatPaise(latestPending.amountPaise)} • Plan: ${latestPending.planCode.replace('_', ' ').replaceFirstChar { it.uppercase() }}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = c.amber.copy(alpha = 0.9f)
-                                        )
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        SoundEffectsManager.playTap(soundOn)
-                                        onRefreshSync()
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Check Approval Status")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Step 1: Database-Driven Plans
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "1. Choose Plan",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    if (plansLoading) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            Text("Syncing...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-
-            if (availablePlans.isEmpty()) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (plansError != null) c.redBg else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (plansError != null) c.red.copy(alpha = 0.3f) else c.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            if (plansLoading) {
-                                CircularProgressIndicator(modifier = Modifier.size(30.dp), strokeWidth = 3.dp)
-                                Text(
-                                    "Loading live plans from database...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.WorkspacePremium,
-                                    contentDescription = null,
-                                    tint = if (plansError != null) c.red else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Text(
-                                    text = if (plansError != null) "Couldn't load plans" else "No active plans found",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = plansError
-                                        ?: "Subscription plans are loaded live from the database. Tap Retry once active plans are published.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                                if (planConfig.monthlyPricePaise > 0L) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                    ) {
-                                        Text(
-                                            text = "Standard rate: ${MoneyAndDates.formatPaise(planConfig.monthlyPricePaise)}/mo • ${planConfig.trialDays}d trial",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        SoundEffectsManager.playTap(soundOn)
-                                        onRefreshPlans()
-                                    },
-                                    modifier = Modifier.height(48.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Retry Loading Plans")
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        availablePlans.forEach { plan ->
-                            val selected = selectedPlan?.code == plan.code
-                            val isCurrent = !isLockedMode && !eval.isReadOnly && plan.code.equals(activePlanCode, ignoreCase = true)
-                            val scale by animateFloatAsState(
-                                targetValue = if (selected && !reduced) 1.015f else 1f,
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                                label = "planScale"
-                            )
-                            val perMonthPaise = (plan.pricePaise * 30L) / plan.durationDays.coerceAtLeast(1)
-                            val featureList = if (plan.features.isNotEmpty()) {
-                                plan.features
-                            } else {
-                                buildList {
-                                    add(if (plan.maxStudents <= 0 || plan.maxStudents >= 999) "Unlimited students" else "Up to ${plan.maxStudents} students")
-                                    if (plan.allowRouteMap) add("Live Route Map")
-                                    if (plan.allowQrShare) add("WhatsApp QR Share")
-                                    if (plan.allowReports) add("PDF/CSV Reports")
-                                    if (plan.allowBackup) add("Cloud Backup")
-                                    if (plan.allowAi) add("AI Assistant")
-                                }
-                            }
-                            Surface(
-                                onClick = {
-                                    SoundEffectsManager.playTap(soundOn)
-                                    selectedPlanCode = plan.code
-                                },
-                                shape = RoundedCornerShape(20.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else c.cardBorder),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                    }
-                                    .testTag("plan_card_${plan.code}")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(
-                                                    text = plan.name,
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
-                                                )
-                                                if (plan.badge.isNotBlank()) {
-                                                    Surface(shape = RoundedCornerShape(999.dp), color = c.greenBg) {
-                                                        Text(
-                                                            text = plan.badge,
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                            color = c.green,
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                        )
-                                                    }
-                                                }
-                                                if (isCurrent) {
-                                                    Surface(shape = RoundedCornerShape(999.dp), color = c.blueBg) {
-                                                        Text(
-                                                            text = "Current",
-                                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                            color = c.blue,
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Text(
-                                                text = "${plan.durationDays} days • ~${MoneyAndDates.formatPaise(perMonthPaise)}/mo",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                    Image(
+                                        painter = painterResource(R.drawable.img_pro_crown_1797938749535),
+                                        contentDescription = s.subscription,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        val resolvedTierName = when {
+                                            isExpiredOrLocked -> "Plan Expired"
+                                            eval.status == SubscriptionAccessStatus.GRACE -> "Grace Period"
+                                            eval.isTrial -> "Free Trial"
+                                            activePlanName.isNotBlank() -> activePlanName.trim()
+                                            activePlanCode.isNotBlank() -> activePlanCode.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                                            else -> "Active Plan"
                                         }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = MoneyAndDates.formatPaise(plan.pricePaise),
-                                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
-                                            )
-                                            if (selected) {
-                                                Icon(Icons.Rounded.Verified, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                            }
-                                        }
-                                    }
-                                    if (plan.description.isNotBlank()) {
-                                        Text(
-                                            text = plan.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        featureList.forEach { feat ->
-                                            Surface(
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = accentBadgeColor.copy(alpha = 0.18f),
+                                            border = BorderStroke(0.8.dp, accentBadgeColor.copy(alpha = 0.45f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
+                                                if (!isExpiredOrLocked) {
+                                                    PulsingStatusDot(color = accentBadgeColor, size = 6.dp)
+                                                } else {
+                                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = accentBadgeColor, modifier = Modifier.size(12.dp))
+                                                }
                                                 Text(
-                                                    text = "✓ $feat",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                                    text = resolvedTierName.uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        letterSpacing = 0.6.sp
+                                                    ),
+                                                    color = accentBadgeColor
                                                 )
                                             }
                                         }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Steps 2 & 3 shown only when a real DB plan is selected
-            if (selectedPlan != null) {
-                // Referral Bonus callout when configured in Settings Studio
-                if (planConfig.referralBonusDays > 0) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = c.greenBg,
-                            border = BorderStroke(1.dp, c.green.copy(alpha = 0.3f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = c.green, modifier = Modifier.size(20.dp))
-                                Text(
-                                    text = "Referral Reward: Earn +${planConfig.referralBonusDays} bonus day(s) when a fellow driver joins through you!",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = c.green,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, c.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "Billing Summary",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                                ) {
-                                    Text(
-                                        text = if (billing.hasGst) "TAX INVOICE" else "INVOICE",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                            SummaryLine("Payee", planConfig.ownerName.ifBlank { "AutoSaathi" })
-                            SummaryLine("Selected Plan", "${selectedPlan.name} (${selectedPlan.durationDays} days)")
-                            SummaryLine("Base Price", MoneyAndDates.formatPaise(billing.basePaise))
-                            if (billing.hasGst) {
-                                SummaryLine("GST (${billing.gstLabel})", "+ ${MoneyAndDates.formatPaise(billing.gstPaise)}")
-                            } else {
-                                SummaryLine("Taxes", "Included / No GST")
-                            }
-                            SummaryLine("Valid Until (after approval)", projectedEndDate)
-                            if (planConfig.graceDays > 0) {
-                                SummaryLine("Grace Period", "${planConfig.graceDays} day(s)")
-                            }
-                            if (walletBalancePaise > 0L) {
-                                HorizontalDivider(color = c.cardBorder)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Use wallet balance",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            text = when {
+                                                isExpiredOrLocked -> "Renew to Unlock App"
+                                                eval.status == SubscriptionAccessStatus.GRACE -> "Grace Period Ending Soon"
+                                                eval.isTrial -> "Upgrade to Keep All Tools"
+                                                else -> "${activePlanName.ifBlank { "Pro" }} Membership Active"
+                                            },
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = Color.White
                                         )
+                                        val expiryLabel = eval.expiryEpochMs?.let {
+                                            "Ends on ${MoneyAndDates.formatTimestamp(it).substringBefore(',')}"
+                                        }
                                         Text(
-                                            text = "Available: ${MoneyAndDates.formatPaise(walletBalancePaise)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = c.green
+                                            text = if (isExpiredOrLocked) {
+                                                "All your students & fee records are safe. Pick a plan below to pay online and unlock immediately."
+                                            } else {
+                                                buildString {
+                                                    append("${eval.daysRemaining} day(s) left")
+                                                    if (!expiryLabel.isNullOrBlank()) append(" • $expiryLabel")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.82f)
                                         )
                                     }
-                                    Switch(
-                                        checked = useWalletBalance,
-                                        onCheckedChange = {
-                                            useWalletBalance = it
-                                            SoundEffectsManager.playTap(soundOn)
-                                        },
-                                        enabled = !razorpayBusy,
-                                        modifier = Modifier.testTag("checkout_use_wallet_switch")
-                                    )
                                 }
-                                if (walletAppliedPaise > 0L) {
-                                    SummaryLine(
-                                        "Wallet Discount",
-                                        "- ${MoneyAndDates.formatPaise(walletAppliedPaise)}",
-                                        c.green
-                                    )
-                                }
-                            }
-                            HorizontalDivider(color = c.cardBorder)
-                            SummaryLine(
-                                "Total Payable",
-                                MoneyAndDates.formatPaise(payableAfterWalletPaise),
-                                MaterialTheme.colorScheme.primary,
-                                bold = true
-                            )
-                        }
-                    }
-                }
 
-                // Step 2: Choose Payment Method (Razorpay Instant or Manual UPI / QR)
-                item {
-                    Text(
-                        "2. Pay Securely",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                }
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, c.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                FilterChip(
-                                    selected = payMethod == 0,
-                                    onClick = {
-                                        payMethod = 0
-                                        onClearRazorpayError()
-                                        SoundEffectsManager.playTap(soundOn)
-                                    },
-                                    label = { Text("Razorpay") },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.CreditCard, null, modifier = Modifier.size(16.dp))
-                                    },
-                                    modifier = Modifier.height(48.dp).testTag("payment_tab_razorpay")
-                                )
-                                FilterChip(
-                                    selected = payMethod == 1,
-                                    onClick = {
-                                        payMethod = 1
-                                        onClearRazorpayError()
-                                        SoundEffectsManager.playTap(soundOn)
-                                    },
-                                    label = { Text("UPI App") },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Payment, null, modifier = Modifier.size(16.dp))
-                                    },
-                                    modifier = Modifier.height(48.dp).testTag("payment_tab_upi")
-                                )
-                                FilterChip(
-                                    selected = payMethod == 2,
-                                    onClick = {
-                                        payMethod = 2
-                                        onClearRazorpayError()
-                                        SoundEffectsManager.playTap(soundOn)
-                                    },
-                                    label = { Text("Scan QR") },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(16.dp))
-                                    },
-                                    modifier = Modifier.height(48.dp).testTag("payment_tab_qr")
-                                )
-                            }
-
-                            when (payMethod) {
-                                0 -> {
-                                    // Instant Razorpay Checkout (UPI / Cards / Netbanking / Wallets)
+                                if (!isExpiredOrLocked && eval.expiryEpochMs != null) {
+                                    val remMs = (eval.expiryEpochMs - liveNowMs).coerceAtLeast(0L)
+                                    val d = remMs / 86_400_000L
+                                    val h = (remMs % 86_400_000L) / 3_600_000L
+                                    val m = (remMs % 3_600_000L) / 60_000L
+                                    val sec = (remMs % 60_000L) / 1000L
                                     Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color.White.copy(alpha = 0.10f),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Security,
-                                                contentDescription = "Secured by Razorpay",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = "Instant Activation via Razorpay",
-                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = "Pay with GPay, PhonePe, Paytm, Cards, or Netbanking. Your plan unlocks automatically — no screenshot upload needed.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (!razorpaySuccessMessage.isNullOrBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = c.greenBg,
-                                            border = BorderStroke(1.dp, c.green.copy(alpha = 0.35f)),
-                                            modifier = Modifier.fillMaxWidth().testTag("checkout_success_banner")
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.CheckCircle,
-                                                    contentDescription = "Payment approved",
-                                                    tint = c.green,
-                                                    modifier = Modifier.size(20.dp)
+                                                    imageVector = Icons.Rounded.Schedule,
+                                                    contentDescription = null,
+                                                    tint = accentBadgeColor,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
-                                                    text = razorpaySuccessMessage,
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = c.green,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (!razorpayProcessingPaymentId.isNullOrBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = c.amberBg,
-                                            border = BorderStroke(1.dp, c.amber.copy(alpha = 0.35f)),
-                                            modifier = Modifier.fillMaxWidth().testTag("checkout_processing_card")
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = c.amber, modifier = Modifier.size(18.dp))
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = "Payment processing",
-                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                                            color = c.amber
-                                                        )
-                                                        Text(
-                                                            text = "Checking confirmation with Razorpay. Tap Retry if you already completed payment.",
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = c.amber.copy(alpha = 0.9f)
-                                                        )
-                                                    }
-                                                }
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        SoundEffectsManager.playTap(soundOn)
-                                                        onRetryVerifyPending()
-                                                    },
-                                                    enabled = !razorpayBusy,
-                                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("checkout_retry_verify_button")
-                                                ) {
-                                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text("Retry Verification")
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (!razorpayStatusText.isNullOrBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = c.blueBg,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(16.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = c.blue
-                                                )
-                                                Text(
-                                                    text = razorpayStatusText,
+                                                    text = "Time remaining",
                                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                                    color = c.blue
+                                                    color = Color.White.copy(alpha = 0.86f)
                                                 )
                                             }
-                                        }
-                                    }
-
-                                    if (!razorpayError.isNullOrBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = c.redBg,
-                                            border = BorderStroke(1.dp, c.red.copy(alpha = 0.3f)),
-                                            modifier = Modifier.fillMaxWidth().testTag("checkout_error_banner")
-                                        ) {
                                             Text(
-                                                text = razorpayError,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = c.red,
-                                                modifier = Modifier.padding(12.dp)
+                                                text = String.format(Locale.ENGLISH, "%dd %02dh %02dm %02ds", d, h, m, sec),
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = Color.White
                                             )
                                         }
-                                    }
-
-                                    BigPrimaryButton(
-                                        text = when {
-                                            razorpayBusy -> "Processing..."
-                                            walletAppliedPaise > 0L && payableAfterWalletPaise == 0L ->
-                                                "Activate with Wallet Balance"
-                                            walletAppliedPaise > 0L ->
-                                                "Pay ${MoneyAndDates.formatPaise(payableAfterWalletPaise)} (Wallet −${MoneyAndDates.formatPaise(walletAppliedPaise)})"
-                                            else ->
-                                                "Pay ${MoneyAndDates.formatPaise(payableAfterWalletPaise)} with Razorpay"
-                                        },
-                                        icon = Icons.Rounded.CreditCard,
-                                        loading = razorpayBusy,
-                                        enabled = !razorpayBusy && selectedPlan.pricePaise >= 100L,
-                                        onClick = {
-                                            SoundEffectsManager.playTap(soundOn)
-                                            onClearRazorpayError()
-                                            onStartRazorpayPayment(
-                                                selectedPlan.code,
-                                                useWalletBalance && walletBalancePaise > 0L
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("checkout_pay_razorpay_button")
-                                    )
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            SoundEffectsManager.playTap(soundOn)
-                                            onOpenReferAndEarn()
-                                        },
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("checkout_open_refer_button")
-                                    ) {
-                                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            if (referralCode.isNotBlank()) "Refer & Earn Wallet Credit ($directReferrals joined)"
-                                            else "Refer & Earn Wallet Credit"
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Verified,
-                                            contentDescription = null,
-                                            tint = c.green,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = "Online only • Server-verified Razorpay checkout",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
                                     }
                                 }
-                                else -> {
-                                    // Manual Owner UPI / QR Fallback
-                                    if (hasOwnerUpi) {
-                                        Surface(
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = c.greenBg.copy(alpha = 0.72f),
-                                            border = BorderStroke(1.dp, c.green.copy(alpha = 0.35f)),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Verified,
-                                                    contentDescription = "Owner UPI",
-                                                    tint = c.green,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = "Pay to Owner (${planConfig.ownerName.ifBlank { "AutoSaathi" }})",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                        color = c.green
-                                                    )
-                                                    Text(
-                                                        text = planConfig.ownerUpiId,
-                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        copyToClipboard(planConfig.ownerUpiId)
-                                                        Toast.makeText(context, "Owner UPI ID copied", Toast.LENGTH_SHORT).show()
-                                                        SoundEffectsManager.playTap(soundOn)
-                                                    },
-                                                    modifier = Modifier
-                                                        .size(48.dp)
-                                                        .testTag("copy_owner_upi_button")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.ContentCopy,
-                                                        contentDescription = "Copy Owner UPI ID",
-                                                        tint = c.green
-                                                    )
-                                                }
-                                            }
-                                        }
 
-                                        if (payMethod == 2 && qrBitmap != null) {
-                                            Column(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(18.dp),
-                                                    color = Color.White,
-                                                    border = BorderStroke(1.dp, c.cardBorder)
-                                                ) {
-                                                    Image(
-                                                        bitmap = qrBitmap.asImageBitmap(),
-                                                        contentDescription = "Checkout UPI QR",
-                                                        modifier = Modifier.size(216.dp).padding(12.dp)
-                                                    )
-                                                }
-                                                Text(
-                                                    "Pay ${MoneyAndDates.formatPaise(totalPaise)} to ${planConfig.ownerUpiId}",
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                    textAlign = TextAlign.Center
-                                                )
-                                                Text(
-                                                    "Note: $qrPaymentNote",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    textAlign = TextAlign.Center
-                                                )
-                                            }
-                                        } else {
+                                if (selectedPlan != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = Color.White.copy(alpha = 0.12f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Text(
-                                                text = "Pay ${MoneyAndDates.formatPaise(totalPaise)} using GPay, PhonePe, Paytm, or BHIM, then take a screenshot of the receipt.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                text = "Selected: ${selectedPlan.name}",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White
                                             )
-                                            BigPrimaryButton(
-                                                text = "Pay ${MoneyAndDates.formatPaise(totalPaise)} via UPI",
-                                                icon = Icons.Rounded.Payment,
-                                                onClick = {
-                                                    SoundEffectsManager.playTap(soundOn)
-                                                    IntentHelpers.openUpiApp(
-                                                        context,
-                                                        planConfig.ownerUpiId,
-                                                        planConfig.ownerName,
-                                                        totalPaise,
-                                                        qrPaymentNote
-                                                    )
-                                                },
-                                                modifier = Modifier.testTag("checkout_pay_upi_button")
-                                            )
-                                        }
-                                        if (planConfig.paymentInstructions.isNotBlank()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Text(
-                                                    text = planConfig.paymentInstructions,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        Surface(shape = RoundedCornerShape(14.dp), color = c.amberBg, modifier = Modifier.fillMaxWidth()) {
                                             Text(
-                                                "Owner UPI ID is not configured yet. Please contact the AutoSaathi owner or use Razorpay.",
-                                                color = c.amber,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                modifier = Modifier.padding(14.dp)
+                                                text = "${MoneyAndDates.formatPaise(payableAfterWalletPaise)} / ${selectedPlan.durationDays}d",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = accentBadgeColor
                                             )
                                         }
                                     }
@@ -1334,517 +522,827 @@ fun SubscriptionScreen(
                         }
                     }
                 }
-                if (payMethod != 0 && planConfig.bankAccountNo.isNotBlank()) {
+
+                // Step 1: Choose Plan
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                "1. Choose Your Plan",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                            )
+                            Text(
+                                "Tap a plan below to see total price & validity",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (plansLoading) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Text("Syncing...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+
+                if (availablePlans.isEmpty()) {
                     item {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (plansError != null) c.redBg else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (plansError != null) c.red.copy(alpha = 0.3f) else c.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (plansLoading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(30.dp), strokeWidth = 3.dp)
+                                    Text(
+                                        "Loading live subscription plans...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WorkspacePremium,
+                                        contentDescription = null,
+                                        tint = if (plansError != null) c.red else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Text(
+                                        text = if (plansError != null) "Couldn't load plans" else "No active plans found",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = plansError
+                                            ?: "Plans load live from the cloud. Connect to the internet and tap Retry.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            SoundEffectsManager.playTap(soundOn)
+                                            onRefreshPlans()
+                                        },
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Retry Loading Plans")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            availablePlans.forEach { plan ->
+                                val selected = selectedPlan?.code == plan.code
+                                val isCurrent = !isLockedMode && !eval.isReadOnly && !eval.isTrial &&
+                                    plan.code.equals(activePlanCode, ignoreCase = true)
+                                val scale by animateFloatAsState(
+                                    targetValue = if (selected && !reduced) 1.012f else 1f,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                                    label = "planScale"
+                                )
+                                val perMonthPaise = (plan.pricePaise * 30L) / plan.durationDays.coerceAtLeast(1)
+                                val featureList = if (plan.features.isNotEmpty()) {
+                                    plan.features
+                                } else {
+                                    buildList {
+                                        add(if (plan.maxStudents <= 0 || plan.maxStudents >= 999) "Unlimited students" else "Up to ${plan.maxStudents} students")
+                                        if (plan.allowRouteMap) add("Live Route Map")
+                                        if (plan.allowQrShare) add("WhatsApp QR Share")
+                                        if (plan.allowReports) add("PDF/CSV Reports")
+                                        if (plan.allowBackup) add("Cloud Backup")
+                                        if (plan.allowAi) add("AI Assistant")
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        SoundEffectsManager.playTap(soundOn)
+                                        selectedPlanCode = plan.code
+                                        onClearRazorpayError()
+                                    },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) c.accent else c.cardBorder
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                        }
+                                        .testTag("plan_card_${plan.code}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = plan.name,
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                                                    )
+                                                    if (plan.badge.isNotBlank()) {
+                                                        Surface(shape = RoundedCornerShape(999.dp), color = c.greenBg) {
+                                                            Text(
+                                                                text = plan.badge,
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                color = c.green,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    if (isCurrent) {
+                                                        Surface(shape = RoundedCornerShape(999.dp), color = c.blueBg) {
+                                                            Text(
+                                                                text = "Current",
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                                color = c.blue,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = "${plan.durationDays} days validity • ~${MoneyAndDates.formatPaise(perMonthPaise)}/mo",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text(
+                                                    text = MoneyAndDates.formatPaise(plan.pricePaise),
+                                                    style = MaterialTheme.typography.titleLarge.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = if (selected) c.accent else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                if (selected) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = "Selected",
+                                                        tint = c.accent,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (plan.description.isNotBlank()) {
+                                            Text(
+                                                text = plan.description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            featureList.forEach { feat ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                                ) {
+                                                    Text(
+                                                        text = "✓ $feat",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Price Breakdown, Wallet Balance & Single Unified Pay Online Section
+                if (selectedPlan != null) {
+                    if (planConfig.referralBonusDays > 0) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = c.greenBg,
+                                border = BorderStroke(1.dp, c.green.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = c.green, modifier = Modifier.size(20.dp))
+                                    Text(
+                                        text = "Referral Reward: Earn +${planConfig.referralBonusDays} bonus day(s) when a fellow driver joins through you!",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = c.green,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Price & Wallet Summary Card
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, c.cardBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                    Text(
-                                        "Or Pay via Bank Transfer",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-                                if (planConfig.bankAccountName.isNotBlank()) {
-                                    SummaryLine("Account Holder", planConfig.bankAccountName)
-                                }
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Account Number", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(planConfig.bankAccountNo, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            copyToClipboard(planConfig.bankAccountNo)
-                                            Toast.makeText(context, "Account number copied", Toast.LENGTH_SHORT).show()
-                                            SoundEffectsManager.playTap(soundOn)
-                                        },
-                                        modifier = Modifier.size(48.dp).testTag("copy_bank_account_button")
+                                    Text(
+                                        "Price Summary",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = c.accentSoft
                                     ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy account number", tint = MaterialTheme.colorScheme.primary)
+                                        Text(
+                                            text = if (billing.hasGst) "TAX SUMMARY" else "SUMMARY",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = c.accent,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                        )
                                     }
                                 }
-                                if (planConfig.bankIfsc.isNotBlank()) {
+                                SummaryLine("Plan", "${selectedPlan.name} (${selectedPlan.durationDays} days)")
+                                SummaryLine("Plan Price", MoneyAndDates.formatPaise(billing.basePaise))
+                                if (billing.hasGst) {
+                                    SummaryLine("GST (${billing.gstLabel})", "+ ${MoneyAndDates.formatPaise(billing.gstPaise)}")
+                                }
+                                SummaryLine("Valid Until", projectedEndDate)
+                                if (walletBalancePaise > 0L) {
+                                    HorizontalDivider(color = c.cardBorder)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text("IFSC Code", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(planConfig.bankIfsc, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+                                            Text(
+                                                text = "Use wallet balance",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Available: ${MoneyAndDates.formatPaise(walletBalancePaise)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = c.green
+                                            )
                                         }
-                                        IconButton(
-                                            onClick = {
-                                                copyToClipboard(planConfig.bankIfsc)
-                                                Toast.makeText(context, "IFSC code copied", Toast.LENGTH_SHORT).show()
+                                        Switch(
+                                            checked = useWalletBalance,
+                                            onCheckedChange = {
+                                                useWalletBalance = it
                                                 SoundEffectsManager.playTap(soundOn)
                                             },
-                                            modifier = Modifier.size(48.dp).testTag("copy_bank_ifsc_button")
-                                        ) {
-                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy IFSC code", tint = MaterialTheme.colorScheme.primary)
-                                        }
+                                            enabled = !razorpayBusy,
+                                            modifier = Modifier.testTag("checkout_use_wallet_switch")
+                                        )
+                                    }
+                                    if (walletAppliedPaise > 0L) {
+                                        SummaryLine(
+                                            "Wallet Discount",
+                                            "- ${MoneyAndDates.formatPaise(walletAppliedPaise)}",
+                                            c.green
+                                        )
                                     }
                                 }
-                                OutlinedButton(
-                                    onClick = {
-                                        val allDetails = buildString {
-                                            appendLine("AutoSaathi Bank Transfer")
-                                            if (planConfig.bankAccountName.isNotBlank()) appendLine("Account Holder: ${planConfig.bankAccountName}")
-                                            appendLine("Account Number: ${planConfig.bankAccountNo}")
-                                            if (planConfig.bankIfsc.isNotBlank()) appendLine("IFSC Code: ${planConfig.bankIfsc}")
-                                            append("Amount: ${MoneyAndDates.formatPaise(totalPaise)}")
-                                        }
-                                        copyToClipboard(allDetails)
-                                        Toast.makeText(context, "All bank details copied", Toast.LENGTH_SHORT).show()
-                                        SoundEffectsManager.playTap(soundOn)
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("copy_all_bank_details_button")
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy All Bank Details")
-                                }
+                                HorizontalDivider(color = c.cardBorder)
+                                SummaryLine(
+                                    "Total Payable",
+                                    MoneyAndDates.formatPaise(payableAfterWalletPaise),
+                                    c.accent,
+                                    bold = true
+                                )
                             }
                         }
                     }
-                }
 
-                // Step 3: Upload Receipt Screenshot + Enter UTR (only for manual UPI/QR/Bank payments)
-                if (payMethod != 0) item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, c.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                "3. Upload Receipt & Enter UTR",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            )
-                            Text(
-                                "Upload your UPI payment screenshot and enter the 12-digit UTR / reference number for quick verification.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            // Receipt Picker Box (uses zero-permission Android Photo Picker)
-                            if (receiptUri == null) {
-                                Surface(
-                                    onClick = {
-                                        receiptPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(104.dp)
-                                        .testTag("checkout_pick_receipt_button")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize(),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PhotoCamera,
-                                            contentDescription = "Upload receipt screenshot",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(30.dp)
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            "Tap to upload payment receipt image",
-                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            } else {
+                    // Step 2: Single Unified Pay Online Card (UPI Apps, QR Code, Credit/Debit Card, Netbanking)
+                    item {
+                        Text(
+                            "2. Pay Online",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                        )
+                    }
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, c.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = c.greenBg.copy(alpha = 0.55f),
-                                    border = BorderStroke(1.dp, c.green.copy(alpha = 0.35f)),
+                                    color = c.accentSoft.copy(alpha = 0.7f),
+                                    border = BorderStroke(1.dp, c.accentBorder),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        AsyncImage(
-                                            model = receiptUri,
-                                            contentDescription = "Selected receipt preview",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(68.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                        )
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(c.accent),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Security,
+                                                    contentDescription = "Instant online checkout",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = "Pay Using Any Method",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "Pick QR Code, GPay / PhonePe / Paytm, Card, or Netbanking inside checkout. Activates automatically on success.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            PayOptionChip(Icons.Rounded.QrCode2, "QR Code")
+                                            PayOptionChip(Icons.Rounded.Smartphone, "Any UPI App")
+                                            PayOptionChip(Icons.Rounded.CreditCard, "Credit / Debit Card")
+                                            PayOptionChip(Icons.Rounded.AccountBalance, "Netbanking")
+                                        }
+                                    }
+                                }
+
+                                // 1. Success Banner (shown ONLY when payment is approved)
+                                if (!razorpaySuccessMessage.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = c.greenBg,
+                                        border = BorderStroke(1.dp, c.green.copy(alpha = 0.35f)),
+                                        modifier = Modifier.fillMaxWidth().testTag("checkout_success_banner")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Payment approved",
+                                                tint = c.green,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = razorpaySuccessMessage,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = c.green,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 2. Calm Neutral Cancel Notice (never shows pending/error!)
+                                if (!checkoutNotice.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, c.cardBorder),
+                                        modifier = Modifier.fillMaxWidth().testTag("checkout_cancel_notice")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = checkoutNotice,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // 3. Genuine Processing / Confirmation Card (only if completed payment is still settling)
+                                if (!razorpayProcessingPaymentId.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = c.amberBg,
+                                        border = BorderStroke(1.dp, c.amber.copy(alpha = 0.35f)),
+                                        modifier = Modifier.fillMaxWidth().testTag("checkout_processing_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = c.green, modifier = Modifier.size(16.dp))
-                                                Text(
-                                                    "Receipt attached",
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                    color = c.green
-                                                )
+                                                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = c.amber, modifier = Modifier.size(18.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Confirming payment",
+                                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                        color = c.amber
+                                                    )
+                                                    Text(
+                                                        text = "Waiting for bank confirmation. Tap Retry to check status.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = c.amber.copy(alpha = 0.9f)
+                                                    )
+                                                }
                                             }
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                TextButton(
-                                                    onClick = {
-                                                        receiptPicker.launch(
-                                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                        )
-                                                    },
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                    modifier = Modifier.height(48.dp)
-                                                ) {
-                                                    Text("Replace")
-                                                }
-                                                TextButton(
-                                                    onClick = { receiptUri = null },
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                    modifier = Modifier.height(48.dp)
-                                                ) {
-                                                    Text("Remove", color = c.red)
-                                                }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    SoundEffectsManager.playTap(soundOn)
+                                                    onRetryVerifyPending()
+                                                },
+                                                enabled = !razorpayBusy,
+                                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("checkout_retry_verify_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Retry Confirmation")
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            OutlinedTextField(
-                                value = utrText,
-                                onValueChange = {
-                                    utrText = it.uppercase()
-                                    submitError = null
-                                },
-                                label = { Text(s.utrHint) },
-                                placeholder = { Text("e.g. 435612345678") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("checkout_utr_input")
-                            )
-
-                            if (submitError != null) {
-                                Text(
-                                    text = submitError.orEmpty(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = c.red
-                                )
-                            }
-
-                            BigPrimaryButton(
-                                text = if (isSubmitting) "Uploading & Submitting..." else "Submit Receipt & UTR",
-                                icon = Icons.Rounded.Upload,
-                                loading = isSubmitting,
-                                onClick = {
-                                    val cleanUtr = utrText.trim()
-                                    if (cleanUtr.length < 6) {
-                                        submitError = "Enter a valid UTR reference (minimum 6 characters)"
-                                        SoundEffectsManager.playError(soundOn)
-                                        return@BigPrimaryButton
-                                    }
-                                    if (receiptUri == null) {
-                                        submitError = "Please attach your payment receipt screenshot first"
-                                        SoundEffectsManager.playError(soundOn)
-                                        return@BigPrimaryButton
-                                    }
-                                    isSubmitting = true
-                                    submitError = null
-                                    onSubmitUtr(
-                                        cleanUtr,
-                                        totalPaise,
-                                        selectedMonths,
-                                        selectedPlan.code,
-                                        receiptUri
-                                    ) { ok ->
-                                        isSubmitting = false
-                                        if (ok) {
-                                            SoundEffectsManager.playPayment(soundOn)
-                                            utrText = ""
-                                            receiptUri = null
-                                        } else {
-                                            SoundEffectsManager.playError(soundOn)
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.testTag("checkout_submit_utr_button")
-                            )
-
-                            TextButton(
-                                onClick = {
-                                    SoundEffectsManager.playTap(soundOn)
-                                    onRefreshSync()
-                                },
-                                modifier = Modifier.align(Alignment.CenterHorizontally).height(48.dp)
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Refresh Verification Status")
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (payments.isNotEmpty()) {
-                item { Text("Payment History", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) }
-                items(payments, key = { it.id }) { p ->
-                    val label: String
-                    val icon: ImageVector
-                    val col: Color
-                    val bg: Color
-                    when (p.status.lowercase()) {
-                        "approved" -> {
-                            label = s.statusApproved; icon = Icons.Rounded.CheckCircle; col = c.green; bg = c.greenBg
-                        }
-                        "rejected" -> {
-                            label = s.statusRejected; icon = Icons.Rounded.Schedule; col = c.red; bg = c.redBg
-                        }
-                        else -> {
-                            label = s.statusPending; icon = Icons.Rounded.Schedule; col = c.amber; bg = c.amberBg
-                        }
-                    }
-                    val hasLocalReceipt = !p.localReceiptPath.isNullOrBlank() && File(p.localReceiptPath).exists()
-                    Surface(
-                        onClick = { if (hasLocalReceipt) previewReceiptPayment = p },
-                        enabled = hasLocalReceipt,
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, c.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            if (hasLocalReceipt) {
-                                AsyncImage(
-                                    model = File(p.localReceiptPath.orEmpty()),
-                                    contentDescription = "Receipt thumbnail",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("UTR: ${p.utr}", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
-                                Text(
-                                    "${MoneyAndDates.formatPaise(p.amountPaise)} • ${p.planCode.replace('_', ' ').replaceFirstChar { it.uppercase() }} • ${MoneyAndDates.formatTimestamp(p.submittedAtMs)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (hasLocalReceipt) {
-                                    Text(
-                                        "Tap to view receipt",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                } else if (!p.receiptUrl.isNullOrBlank()) {
-                                    Text(
-                                        "Receipt uploaded to cloud",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = c.green
-                                    )
-                                }
-                            }
-                            StatusPill(label, icon, col, bg)
-                        }
-                    }
-                }
-            }
-            val hasOwnerContact = planConfig.ownerPhone.isNotBlank() ||
-                planConfig.supportWhatsapp.isNotBlank() ||
-                planConfig.ownerEmail.isNotBlank()
-            if (hasOwnerContact) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, c.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "Need Help with Payment?",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Text(
-                                    text = buildString {
-                                        append("Contact ${planConfig.ownerName.ifBlank { "AutoSaathi Owner" }}")
-                                        if (planConfig.supportHours.isNotBlank()) append(" • ${planConfig.supportHours}")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (planConfig.ownerPhone.isNotBlank()) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            SoundEffectsManager.playTap(soundOn)
-                                            IntentHelpers.openDialer(context, planConfig.ownerPhone)
-                                        },
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("owner_call_support_button"),
-                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                // 4. Live Request Progress Pill
+                                if (!razorpayStatusText.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = c.blueBg,
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Call", maxLines = 1)
-                                    }
-                                }
-                                if (planConfig.supportWhatsapp.isNotBlank()) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            SoundEffectsManager.playTap(soundOn)
-                                            IntentHelpers.openWhatsAppDraft(
-                                                context,
-                                                planConfig.supportWhatsapp,
-                                                "Hello ${planConfig.ownerName.ifBlank { "AutoSaathi" }}, I need help with my subscription payment."
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = c.blue
                                             )
-                                        },
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("owner_whatsapp_support_button"),
-                                        contentPadding = PaddingValues(horizontal = 8.dp)
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("WhatsApp", maxLines = 1)
+                                            Text(
+                                                text = razorpayStatusText,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = c.blue
+                                            )
+                                        }
                                     }
                                 }
-                                if (planConfig.ownerEmail.isNotBlank()) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            SoundEffectsManager.playTap(soundOn)
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${planConfig.ownerEmail}")).apply {
-                                                        putExtra(Intent.EXTRA_SUBJECT, "AutoSaathi Subscription Support")
-                                                    }
+
+                                // 5. Error Banner (never shown on cancellation)
+                                if (!razorpayError.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = c.redBg,
+                                        border = BorderStroke(1.dp, c.red.copy(alpha = 0.3f)),
+                                        modifier = Modifier.fillMaxWidth().testTag("checkout_error_banner")
+                                    ) {
+                                        Text(
+                                            text = razorpayError,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.red,
+                                            modifier = Modifier.padding(12.dp)
+                                        )
+                                    }
+                                }
+
+                                BigPrimaryButton(
+                                    text = when {
+                                        razorpayBusy -> "Processing..."
+                                        walletAppliedPaise > 0L && payableAfterWalletPaise == 0L ->
+                                            "Activate with Wallet Balance"
+                                        walletAppliedPaise > 0L ->
+                                            "Pay ${MoneyAndDates.formatPaise(payableAfterWalletPaise)} Online (Wallet −${MoneyAndDates.formatPaise(walletAppliedPaise)})"
+                                        else ->
+                                            "Pay ${MoneyAndDates.formatPaise(payableAfterWalletPaise)} Online"
+                                    },
+                                    icon = Icons.Rounded.CreditCard,
+                                    loading = razorpayBusy,
+                                    enabled = !razorpayBusy && selectedPlan.pricePaise >= 100L,
+                                    onClick = {
+                                        SoundEffectsManager.playTap(soundOn)
+                                        onClearRazorpayError()
+                                        onStartRazorpayPayment(
+                                            selectedPlan.code,
+                                            useWalletBalance && walletBalancePaise > 0L
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("checkout_pay_razorpay_button")
+                                )
+
+                                OutlinedButton(
+                                    onClick = {
+                                        SoundEffectsManager.playTap(soundOn)
+                                        onOpenReferAndEarn()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("checkout_open_refer_button")
+                                ) {
+                                    Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (referralCode.isNotBlank()) "Refer & Earn Wallet Credit ($directReferrals joined)"
+                                        else "Refer & Earn Wallet Credit"
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Verified,
+                                        contentDescription = null,
+                                        tint = c.green,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = "Online only • Encrypted checkout • Instant activation",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (approvedPayments.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Completed Payments",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    items(approvedPayments, key = { it.id }) { p ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, c.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = p.planCode.replace('_', ' ').replaceFirstChar { it.uppercase() }.ifBlank { "Subscription" },
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        "${MoneyAndDates.formatPaise(p.amountPaise)} • ${MoneyAndDates.formatTimestamp(p.submittedAtMs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                StatusPill(s.statusApproved, Icons.Rounded.CheckCircle, c.green, c.greenBg)
+                            }
+                        }
+                    }
+                }
+
+                val hasOwnerContact = planConfig.ownerPhone.isNotBlank() ||
+                    planConfig.supportWhatsapp.isNotBlank() ||
+                    planConfig.ownerEmail.isNotBlank()
+                if (hasOwnerContact) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, c.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Need Help with Payment?",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append("Contact ${planConfig.ownerName.ifBlank { "AutoSaathi Support" }}")
+                                            if (planConfig.supportHours.isNotBlank()) append(" • ${planConfig.supportHours}")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (planConfig.ownerPhone.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                SoundEffectsManager.playTap(soundOn)
+                                                IntentHelpers.openDialer(context, planConfig.ownerPhone)
+                                            },
+                                            modifier = Modifier.weight(1f).height(48.dp).testTag("owner_call_support_button"),
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Call", maxLines = 1)
+                                        }
+                                    }
+                                    if (planConfig.supportWhatsapp.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                SoundEffectsManager.playTap(soundOn)
+                                                IntentHelpers.openWhatsAppDraft(
+                                                    context,
+                                                    planConfig.supportWhatsapp,
+                                                    "Hello ${planConfig.ownerName.ifBlank { "AutoSaathi" }}, I need help with my subscription payment."
                                                 )
-                                            }.onFailure {
-                                                copyToClipboard(planConfig.ownerEmail)
-                                                Toast.makeText(context, "Email copied: ${planConfig.ownerEmail}", Toast.LENGTH_SHORT).show()
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("owner_email_support_button"),
-                                        contentPadding = PaddingValues(horizontal = 8.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Email", maxLines = 1)
+                                            },
+                                            modifier = Modifier.weight(1f).height(48.dp).testTag("owner_whatsapp_support_button"),
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("WhatsApp", maxLines = 1)
+                                        }
+                                    }
+                                    if (planConfig.ownerEmail.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                SoundEffectsManager.playTap(soundOn)
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${planConfig.ownerEmail}")).apply {
+                                                            putExtra(Intent.EXTRA_SUBJECT, "AutoSaathi Subscription Support")
+                                                        }
+                                                    )
+                                                }.onFailure {
+                                                    copyToClipboard(planConfig.ownerEmail)
+                                                    Toast.makeText(context, "Email copied: ${planConfig.ownerEmail}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).height(48.dp).testTag("owner_email_support_button"),
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Email", maxLines = 1)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
-            val hasPolicies = planConfig.privacyPolicyUrl.isNotBlank() || planConfig.termsUrl.isNotBlank()
-            if (hasPolicies) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (planConfig.privacyPolicyUrl.isNotBlank()) {
-                            TextButton(
-                                onClick = {
-                                    SoundEffectsManager.playTap(soundOn)
-                                    IntentHelpers.openExternalUrl(context, planConfig.privacyPolicyUrl)
-                                },
-                                modifier = Modifier.height(48.dp).testTag("subscription_privacy_policy_link")
-                            ) {
-                                Icon(Icons.Rounded.Policy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Privacy Policy", style = MaterialTheme.typography.labelMedium)
+                val hasPolicies = planConfig.privacyPolicyUrl.isNotBlank() || planConfig.termsUrl.isNotBlank()
+                if (hasPolicies) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (planConfig.privacyPolicyUrl.isNotBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        SoundEffectsManager.playTap(soundOn)
+                                        IntentHelpers.openExternalUrl(context, planConfig.privacyPolicyUrl)
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("subscription_privacy_policy_link")
+                                ) {
+                                    Icon(Icons.Rounded.Policy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Privacy Policy", style = MaterialTheme.typography.labelMedium)
+                                }
                             }
-                        }
-                        if (planConfig.privacyPolicyUrl.isNotBlank() && planConfig.termsUrl.isNotBlank()) {
-                            Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (planConfig.termsUrl.isNotBlank()) {
-                            TextButton(
-                                onClick = {
-                                    SoundEffectsManager.playTap(soundOn)
-                                    IntentHelpers.openExternalUrl(context, planConfig.termsUrl)
-                                },
-                                modifier = Modifier.height(48.dp).testTag("subscription_terms_link")
-                            ) {
-                                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Terms of Service", style = MaterialTheme.typography.labelMedium)
+                            if (planConfig.privacyPolicyUrl.isNotBlank() && planConfig.termsUrl.isNotBlank()) {
+                                Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (planConfig.termsUrl.isNotBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        SoundEffectsManager.playTap(soundOn)
+                                        IntentHelpers.openExternalUrl(context, planConfig.termsUrl)
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("subscription_terms_link")
+                                ) {
+                                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Terms of Service", style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                         }
                     }
                 }
+                item { Spacer(Modifier.height(16.dp)) }
             }
-            item { Spacer(Modifier.height(16.dp)) }
-        }
         }
     }
+}
 
-    previewReceiptPayment?.let { pay ->
-        val localFile = pay.localReceiptPath?.let { File(it) }?.takeIf { it.exists() }
-        if (localFile != null) {
-            AlertDialog(
-                onDismissRequest = { previewReceiptPayment = null },
-                title = { Text("Payment Receipt", fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AsyncImage(
-                            model = localFile,
-                            contentDescription = "Receipt image",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(320.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                        Text(
-                            "UTR: ${pay.utr} • ${MoneyAndDates.formatPaise(pay.amountPaise)}",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { previewReceiptPayment = null }) { Text("Close") }
-                }
+@Composable
+private fun PayOptionChip(
+    icon: ImageVector,
+    label: String
+) {
+    val c = LocalSchoolAutoColors.current
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, c.cardBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = c.accent,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
             )
         }
     }
@@ -2043,13 +1541,28 @@ fun SettingsScreen(
     referralCode: String = "",
     walletBalancePaise: Long = 0L,
     directReferrals: Int = 0,
-    onOpenReferAndEarn: () -> Unit = {}
+    onOpenReferAndEarn: () -> Unit = {},
+    subscriptionEval: SubscriptionEvaluation? = null,
+    activePlanCode: String = "",
+    activePlanName: String = "",
+    entitlements: PlanEntitlements? = null,
+    onOpenSubscription: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
     val soundOn = LocalSoundEnabled.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    var liveNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(subscriptionEval?.expiryEpochMs, subscriptionEval?.isReadOnly) {
+        if (subscriptionEval != null && !subscriptionEval.isReadOnly && subscriptionEval.expiryEpochMs != null) {
+            while (true) {
+                liveNowMs = System.currentTimeMillis()
+                delay(1000L)
+            }
+        }
+    }
 
     var customAppName by remember(prefs.customAppName) { mutableStateOf(prefs.customAppName) }
     var name by remember(driver?.id) { mutableStateOf(driver?.name.orEmpty()) }
@@ -2111,7 +1624,7 @@ fun SettingsScreen(
     ) {
         EditorialTopBar(
             title = s.settings,
-            subtitle = "Branding, theme, reminders & backup",
+            subtitle = "Plan, branding, theme, reminders & backup",
             onBack = onBack,
             trailing = {
                 AnimatedVisibility(visible = savedBadgeVisible, enter = fadeIn(), exit = fadeOut()) {
@@ -2141,6 +1654,23 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+
+            // Highlighted Current Plan & Trial Upgrade Spotlight Card
+            if (subscriptionEval != null) {
+                item {
+                    SettingsPlanHighlightCard(
+                        eval = subscriptionEval,
+                        liveNowMs = liveNowMs,
+                        activePlanCode = activePlanCode,
+                        activePlanName = activePlanName,
+                        entitlements = entitlements,
+                        onOpenSubscription = {
+                            SoundEffectsManager.playTap(soundOn)
+                            onOpenSubscription()
+                        }
+                    )
+                }
+            }
 
             // Refer & Earn + Wallet Card (Settings quick entry)
             item {
@@ -2922,4 +2452,359 @@ private fun PermissionStatusRow(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsPlanHighlightCard(
+    eval: SubscriptionEvaluation,
+    liveNowMs: Long,
+    activePlanCode: String,
+    activePlanName: String,
+    entitlements: PlanEntitlements?,
+    onOpenSubscription: () -> Unit
+) {
+    val c = LocalSchoolAutoColors.current
+    val isExpiredOrLocked = eval.isReadOnly ||
+        eval.status == SubscriptionAccessStatus.EXPIRED_READ_ONLY ||
+        eval.status == SubscriptionAccessStatus.BLOCKED
+    val isGraceOrExpiring = !isExpiredOrLocked && (
+        eval.status == SubscriptionAccessStatus.GRACE ||
+            eval.expiresSoon ||
+            eval.daysRemaining <= 7L
+        )
+    val needsUpgradeHighlight = isExpiredOrLocked || eval.isTrial || isGraceOrExpiring
+
+    val gradientBrush = when {
+        isExpiredOrLocked -> Brush.linearGradient(
+            colors = listOf(Color(0xFF471219), Color(0xFF280D12), Color(0xFF1A090D))
+        )
+        eval.isTrial || isGraceOrExpiring -> Brush.linearGradient(
+            colors = listOf(c.emberDeep, Color(0xFF2D1910), c.heroBanner)
+        )
+        else -> Brush.linearGradient(
+            colors = listOf(Color(0xFF0E2B22), c.heroBanner, Color(0xFF1C1726))
+        )
+    }
+
+    val accentColor = when {
+        isExpiredOrLocked -> Color(0xFFFF6B6B)
+        eval.isTrial || isGraceOrExpiring -> Color(0xFFFFB74D)
+        else -> Color(0xFF00E5A0)
+    }
+
+    val badgeLabel = when {
+        eval.status == SubscriptionAccessStatus.BLOCKED -> "ACCOUNT BLOCKED"
+        isExpiredOrLocked -> "PLAN EXPIRED"
+        eval.status == SubscriptionAccessStatus.GRACE -> "GRACE PERIOD • RENEW"
+        eval.isTrial -> "FREE TRIAL • UPGRADE"
+        isGraceOrExpiring -> "EXPIRING SOON"
+        else -> "ACTIVE PLAN"
+    }
+
+    val resolvedPlanTitle = when {
+        isExpiredOrLocked -> "Subscription Expired"
+        eval.isTrial -> "You're on Free Trial"
+        activePlanName.isNotBlank() -> "${activePlanName.trim()} Plan"
+        activePlanCode.isNotBlank() -> "${activePlanCode.replace('_', ' ').replaceFirstChar { it.uppercase() }} Plan"
+        else -> "Active Membership"
+    }
+
+    val subtitleText = when {
+        eval.status == SubscriptionAccessStatus.BLOCKED ->
+            "Access restricted. Visit Subscription to check status or contact support."
+        isExpiredOrLocked ->
+            "Purchase a subscription to restore full edits, attendance, fee alerts & cloud sync."
+        eval.isTrial ->
+            "Trial includes full Pro access for ${eval.daysRemaining} more day(s). Purchase a plan before trial ends!"
+        eval.status == SubscriptionAccessStatus.GRACE ->
+            "Grace window active (${eval.daysRemaining} day(s) left). Renew now to avoid lock."
+        isGraceOrExpiring ->
+            "Your plan expires soon. Renew early so nothing stops."
+        else ->
+            "All features unlocked for your auto service. Manage or extend anytime."
+    }
+
+    val dateFormatted = eval.expiryEpochMs?.let {
+        MoneyAndDates.formatTimestamp(it).substringBefore(',')
+    }
+
+    val timeRemainingFormatted = if (!isExpiredOrLocked && eval.expiryEpochMs != null) {
+        val remMs = (eval.expiryEpochMs - liveNowMs).coerceAtLeast(0L)
+        val d = remMs / 86_400_000L
+        val h = (remMs % 86_400_000L) / 3_600_000L
+        val m = (remMs % 3_600_000L) / 60_000L
+        val sec = (remMs % 60_000L) / 1000L
+        String.format(Locale.ENGLISH, "%dd %02dh %02dm %02ds", d, h, m, sec)
+    } else if (isExpiredOrLocked) {
+        "0d 00h 00m 00s"
+    } else {
+        "${eval.daysRemaining} day(s)"
+    }
+
+    val featureLabels = remember(entitlements, isExpiredOrLocked) {
+        if (isExpiredOrLocked) {
+            listOf("Read-only mode", "Records saved safely")
+        } else if (entitlements == null) {
+            listOf("Unlimited Students", "Cloud Sync", "Reports")
+        } else {
+            buildList {
+                add(
+                    if (entitlements.maxStudents <= 0 || entitlements.maxStudents >= 999) {
+                        "Unlimited Students"
+                    } else {
+                        "Up to ${entitlements.maxStudents} Students"
+                    }
+                )
+                if (entitlements.allowAi) add("AI Assistant")
+                if (entitlements.allowRouteMap) add("Route Map")
+                if (entitlements.allowQrShare) add("QR Share")
+                if (entitlements.allowReports) add("PDF/CSV Reports")
+                if (entitlements.allowCloudSync) add("Cloud Sync")
+                if (entitlements.allowBackup) add("Cloud Backup")
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = if (needsUpgradeHighlight) 1.5.dp else 1.dp,
+            color = accentColor.copy(alpha = if (needsUpgradeHighlight) 0.62f else 0.35f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_plan_highlight_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(gradientBrush)
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accentColor.copy(alpha = 0.28f), Color.Transparent),
+                            center = Offset(size.width * 0.88f, size.height * 0.14f),
+                            radius = size.width * 0.6f
+                        ),
+                        radius = size.width * 0.6f,
+                        center = Offset(size.width * 0.88f, size.height * 0.14f)
+                    )
+                }
+                .padding(18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(accentColor.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isExpiredOrLocked) Icons.Rounded.Lock else Icons.Rounded.WorkspacePremium,
+                            contentDescription = "Current plan",
+                            tint = accentColor,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = accentColor.copy(alpha = 0.18f),
+                            border = BorderStroke(0.8.dp, accentColor.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (!isExpiredOrLocked) {
+                                    PulsingStatusDot(color = accentColor, size = 6.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.5.sp
+                                    ),
+                                    color = accentColor
+                                )
+                            }
+                        }
+                        Text(
+                            text = resolvedPlanTitle,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White
+                        )
+                    }
+                }
+
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.86f)
+                )
+
+                // Live countdown + Expiry date tile
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White.copy(alpha = 0.10f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isExpiredOrLocked) "STATUS" else "TIME REMAINING",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.5.sp
+                                    ),
+                                    color = Color.White.copy(alpha = 0.72f)
+                                )
+                            }
+                            Text(
+                                text = timeRemainingFormatted,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = Color.White
+                            )
+                        }
+                        if (!dateFormatted.isNullOrBlank()) {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = if (isExpiredOrLocked) "ENDED ON" else "VALID UNTIL",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.5.sp
+                                    ),
+                                    color = Color.White.copy(alpha = 0.72f)
+                                )
+                                Text(
+                                    text = dateFormatted,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = accentColor
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Plan entitlements chips
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    featureLabels.forEach { perk ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.11f)
+                        ) {
+                            Text(
+                                text = "✓ $perk",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color.White.copy(alpha = 0.94f),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Highlighted Purchase / Manage Subscription CTA
+                val ctaContainerColor = if (needsUpgradeHighlight) accentColor else Color.White.copy(alpha = 0.14f)
+                val ctaContentColor = if (needsUpgradeHighlight) Color(0xFF171005) else Color.White
+                val ctaText = when {
+                    isExpiredOrLocked -> "Purchase Subscription • Unlock App"
+                    eval.isTrial -> "Purchase Subscription • Choose Plan"
+                    isGraceOrExpiring -> "Renew Subscription Now"
+                    else -> "Upgrade or Renew Plan"
+                }
+
+                Surface(
+                    onClick = onOpenSubscription,
+                    shape = RoundedCornerShape(16.dp),
+                    color = ctaContainerColor,
+                    border = if (needsUpgradeHighlight) null else BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag(
+                            if (needsUpgradeHighlight) {
+                                "settings_upgrade_subscription_button"
+                            } else {
+                                "settings_manage_subscription_button"
+                            }
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = null,
+                            tint = ctaContentColor,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = ctaText,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = ctaContentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = ctaContentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 

@@ -20,6 +20,7 @@ class SchoolAutoApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.example.security.AppIntegrityGuard.verify(this)
         com.example.data.remote.SupabaseClientProvider.init(this)
         database = SchoolAutoDatabase.getInstance(this)
         preferences = AppPreferences(this)
