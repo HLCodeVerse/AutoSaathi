@@ -1,10 +1,22 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,25 +36,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsBus
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.PauseCircleOutline
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -63,9 +78,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -91,7 +109,6 @@ import com.example.domain.SyncStatusState
 import com.example.domain.TripType
 import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.EmberGradientHeroCard
-import com.example.ui.components.EmberStatusToggle
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HeaderSeason
 import com.example.ui.components.LiveAnnouncementBanner
@@ -108,6 +125,8 @@ import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalStrings
 import com.example.ui.theme.OverrideSystemBarIcons
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun HomeScreen(
@@ -145,7 +164,9 @@ fun HomeScreen(
     referralCode: String = "",
     walletBalancePaise: Long = 0L,
     directReferrals: Int = 0,
-    onOpenReferAndEarn: () -> Unit = {}
+    onOpenReferAndEarn: () -> Unit = {},
+    onMarkAttendance: (student: StudentEntity, trip: TripType, status: AttendanceStatus) -> Unit = { _, _, _ -> },
+    onMarkAllPresent: (trip: TripType) -> Unit = {}
 ) {
     OverrideSystemBarIcons(darkStatusIcons = false, darkNavIcons = !LocalSchoolAutoColors.current.isDark)
 
@@ -154,6 +175,7 @@ fun HomeScreen(
     val lang = LocalAppLanguage.current
     val reduced = LocalReducedMotion.current
     val haptics = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var hideAmounts by rememberSaveable { mutableStateOf(false) }
@@ -173,17 +195,37 @@ fun HomeScreen(
             todayAttendance.filter { it.trip.equals(selectedTrip.code, ignoreCase = true) }
         }
     }
+    val statusByStudentId by remember(tripRecords) {
+        derivedStateOf {
+            tripRecords.associate { it.studentId to it.status.uppercase() }
+        }
+    }
     val presentCount = tripRecords.count { it.status.equals(AttendanceStatus.PRESENT.code, true) }
     val absentCount = tripRecords.count { it.status.equals(AttendanceStatus.ABSENT.code, true) }
     val leaveCount = tripRecords.count { it.status.equals(AttendanceStatus.LEAVE.code, true) }
     val markedCount = presentCount + absentCount + leaveCount
     val unmarkedCount = (activeStudents.size - markedCount).coerceAtLeast(0)
-    val tripProgressTarget = if (activeStudents.isNotEmpty()) (markedCount.toFloat() / activeStudents.size.toFloat()).coerceIn(0f, 1f) else 0f
+    val tripProgressTarget = if (activeStudents.isNotEmpty()) {
+        (markedCount.toFloat() / activeStudents.size.toFloat()).coerceIn(0f, 1f)
+    } else 0f
     val tripProgress by animateFloatAsState(
         targetValue = tripProgressTarget,
         animationSpec = tween(if (reduced) 0 else 420),
         label = "tripProgressFill"
     )
+
+    // Prioritise unmarked students first so driver can tap quickly with minimal scrolling
+    val quickRoster by remember(activeStudents, statusByStudentId) {
+        derivedStateOf {
+            val unmarked = activeStudents.filter { it.id !in statusByStudentId }
+            val ordered = if (unmarked.isNotEmpty()) {
+                unmarked + activeStudents.filter { it.id in statusByStudentId }
+            } else {
+                activeStudents
+            }
+            ordered.take(4)
+        }
+    }
 
     val collectedPaise by remember(currentMonthLedger) {
         derivedStateOf { currentMonthLedger.sumOf { it.paidThisMonthPaise } }
@@ -192,9 +234,10 @@ fun HomeScreen(
         derivedStateOf { currentMonthLedger.sumOf { it.totalDuePaise.coerceAtLeast(0L) } }
     }
     val billedPaise = (collectedPaise + pendingPaise).coerceAtLeast(0L)
-    val collectionPercent = if (billedPaise > 0L) ((collectedPaise.toFloat() / billedPaise.toFloat()) * 100f).toInt().coerceIn(0, 100) else 0
+    val collectionPercent = if (billedPaise > 0L) {
+        ((collectedPaise.toFloat() / billedPaise.toFloat()) * 100f).toInt().coerceIn(0, 100)
+    } else 0
 
-    // Real lifetime revenue, today's collection, and monthly expenses/net profit
     val validPayments by remember(allPayments) {
         derivedStateOf { allPayments.filter { it.deletedAt == null } }
     }
@@ -212,7 +255,6 @@ fun HomeScreen(
     }
     val netMonthPaise = collectedPaise - monthExpensesPaise
 
-    // Sparkline built from real ledger payments
     val sparklinePoints = remember(currentMonthLedger) {
         val sortedPaid = currentMonthLedger
             .sortedBy { it.studentName }
@@ -259,6 +301,17 @@ fun HomeScreen(
         HeaderSeason.SPRING_HOLI, HeaderSeason.FESTIVE_DIWALI -> Icons.Rounded.AutoAwesome
     }
 
+    val bounceTransition = rememberInfiniteTransition(label = "scrollCue")
+    val cueOffsetY by bounceTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 4.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cueArrowBounce"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -280,23 +333,25 @@ fun HomeScreen(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 620.dp)
                 .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(bottom = 36.dp)
         ) {
-            // 1. Live Animated Seasonal & Festival Header (Winter snowfall + pine trees + moon!)
+            // ================================================================
+            // ABOVE THE FOLD — CLEAN, CALM & EASY FOR AN AUTO DRIVER
+            // ================================================================
             item(key = "seasonal_header") {
                 SeasonalFestivalHeader(cornerRadius = 26.dp, season = season) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 22.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Top bar: Driver Avatar + Brand + Sync Bell
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -329,101 +384,89 @@ fun HomeScreen(
                                 }
                                 Column {
                                     Text(
-                                        text = "$monthLabel • $todayLabel",
+                                        text = "$todayLabel • ${if (selectedTrip == TripType.MORNING) "Morning" else "Return"}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.72f),
+                                        color = Color.White.copy(alpha = 0.78f),
                                         maxLines = 1
                                     )
                                     Text(
-                                        text = customAppName.ifBlank { s.appName },
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        text = "Hi, $driverFirstName",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = (-0.2).sp
+                                        ),
                                         color = Color.White,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
-                            Surface(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenSyncSheet()
-                                },
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.14f),
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("home_sync_chip")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.NotificationsNone,
-                                        contentDescription = "Sync status",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                    if (hasAlertDot) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(top = 12.dp, end = 12.dp)
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(c.accent)
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.2f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = seasonIcon,
+                                            contentDescription = null,
+                                            tint = Color(0xFFD7ECFF),
+                                            modifier = Modifier.size(12.dp)
                                         )
+                                        Text(
+                                            text = season.badgeLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenSyncSheet()
+                                    },
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("home_sync_chip")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsNone,
+                                            contentDescription = "Sync status",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                        if (hasAlertDot) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(top = 12.dp, end = 12.dp)
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(c.accent)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        // Greeting + subtle seasonal/festival badge chip
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Hello, $driverFirstName",
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontSize = 24.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.4).sp
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = Color.White.copy(alpha = 0.14f),
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = seasonIcon,
-                                        contentDescription = null,
-                                        tint = Color(0xFFD7ECFF),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = season.badgeLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        color = Color.White,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-
-                        // Sleek Working Search Bar opening global SearchScreen
+                        // Compact Search & Route Map bar
                         Surface(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -450,7 +493,7 @@ fun HomeScreen(
                                     modifier = Modifier.size(19.dp)
                                 )
                                 Text(
-                                    text = "Search student, phone, school…",
+                                    text = "Search student or phone…",
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
                                     color = Color(0xFF6B6B68),
                                     modifier = Modifier.weight(1f),
@@ -476,29 +519,6 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                        }
-
-                        // Compact Dual Quick Action Pills
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            HeaderActionPill(
-                                label = "Start trip",
-                                icon = Icons.Rounded.PlayArrow,
-                                onClick = { onOpenTrip(selectedTrip) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_start_attendance_btn")
-                            )
-                            HeaderActionPill(
-                                label = "Collect fee",
-                                icon = Icons.Rounded.AccountBalanceWallet,
-                                onClick = onOpenFees,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_collect_fee_btn")
-                            )
                         }
                     }
                 }
@@ -528,418 +548,585 @@ fun HomeScreen(
                         EmptyStateCard(
                             icon = Icons.Rounded.DirectionsBus,
                             title = "No students yet",
-                            subtitle = "Add your first student to unlock trips, attendance, and automatic fee tracking.",
+                            subtitle = "Add your first student to start quick one-tap attendance and fee tracking.",
                             actionLabel = "Add student",
                             onAction = onAddStudent
                         )
                     }
                 }
                 item(key = "home_referral_empty") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        LiveReferralBannerCard(
-                            referralCode = referralCode,
-                            walletBalancePaise = walletBalancePaise,
-                            directReferrals = directReferrals,
-                            hideAmounts = hideAmounts,
-                            onOpenRefer = onOpenReferAndEarn
-                        )
+                    CurvedScrollReveal(listState = listState, itemKey = "home_referral_empty", curveDirection = 1f) {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            LiveReferralBannerCard(
+                                referralCode = referralCode,
+                                walletBalancePaise = walletBalancePaise,
+                                directReferrals = directReferrals,
+                                hideAmounts = hideAmounts,
+                                onOpenRefer = onOpenReferAndEarn
+                            )
+                        }
                     }
                 }
             } else {
-                // 2. Compact Ember Gradient Fees Hero Card
-                item(key = "ember_hero_card") {
-                    Spacer(Modifier.height(12.dp))
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        EmberGradientHeroCard(
-                            label = "$monthLabel Fees",
-                            amountText = MoneyAndDates.formatPaise(collectedPaise),
-                            trendPillText = if (billedPaise > 0L) "↑ $collectionPercent% collected" else "Ready to collect",
-                            sparklinePoints = sparklinePoints,
-                            metrics = listOf(
-                                Triple(MoneyAndDates.formatPaise(pendingPaise), "Pending", null),
-                                Triple(activeStudents.size.toString(), "Students", null),
-                                Triple(overdueRows.size.toString(), "Overdue", null)
-                            ),
-                            amountHidden = hideAmounts,
-                            onToggleHideAmount = { hideAmounts = !hideAmounts },
-                            onCardClick = onOpenFees,
-                            modifier = Modifier.testTag("home_hero_fees_card")
-                        )
+                // 1. PRIMARY DRIVER CARD — EASY ONE-TAP ATTENDANCE RIGHT ON HOME
+                item(key = "quick_attendance_card") {
+                    Spacer(Modifier.height(14.dp))
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        shadowElevation = if (c.isDark) 0.dp else 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .testTag("home_quick_attendance_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            // Top row: Trip selector pills (big & easy to tap)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    PulsingStatusDot(
+                                        color = if (selectedTrip == TripType.MORNING) c.green else c.amber,
+                                        size = 9.dp
+                                    )
+                                    Text(
+                                        text = "Today Attendance",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Text(
+                                    text = "$markedCount/${activeStudents.size}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (unmarkedCount == 0) c.green else c.accent
+                                )
+                            }
+
+                            // Big Morning / Return toggle pills
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (c.isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFF3F3EF))
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                TripSegmentButton(
+                                    label = "Morning",
+                                    selected = selectedTrip == TripType.MORNING,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedTrip = TripType.MORNING
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("home_trip_morning")
+                                )
+                                TripSegmentButton(
+                                    label = "Return",
+                                    selected = selectedTrip == TripType.RETURN,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedTrip = TripType.RETURN
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("home_trip_return")
+                                )
+                            }
+
+                            // Progress bar + live micro counts
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (c.isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFECECE7))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(tripProgress.coerceAtLeast(0.03f))
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (unmarkedCount == 0) c.green else c.accent)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Present $presentCount  •  Absent $absentCount",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (unmarkedCount == 0) "All done ✓" else "$unmarkedCount left",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (unmarkedCount == 0) c.green else c.blue
+                                    )
+                                }
+                            }
+
+                            // Compact Quick-Mark student rows (48dp big P / A buttons!)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                quickRoster.forEach { stu ->
+                                    val status = statusByStudentId[stu.id]
+                                    QuickAttendanceRow(
+                                        student = stu,
+                                        status = status,
+                                        enabled = !subscriptionEval.isReadOnly,
+                                        onMarkPresent = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onMarkAttendance(stu, selectedTrip, AttendanceStatus.PRESENT)
+                                        },
+                                        onMarkAbsent = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onMarkAttendance(stu, selectedTrip, AttendanceStatus.ABSENT)
+                                        },
+                                        onOpenStudent = { onOpenStudentDetail(stu.id) }
+                                    )
+                                }
+                            }
+
+                            // Primary driver action row: All Present + Full List
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onMarkAllPresent(selectedTrip)
+                                    },
+                                    enabled = !subscriptionEval.isReadOnly && unmarkedCount > 0,
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (!subscriptionEval.isReadOnly && unmarkedCount > 0) c.green else c.greenBg,
+                                    modifier = Modifier
+                                        .weight(1.3f)
+                                        .height(48.dp)
+                                        .testTag("home_mark_all_present_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DoneAll,
+                                            contentDescription = null,
+                                            tint = if (!subscriptionEval.isReadOnly && unmarkedCount > 0) Color.White else c.green,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(
+                                            text = if (unmarkedCount == 0) "All Marked" else "All Present",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = if (!subscriptionEval.isReadOnly && unmarkedCount > 0) Color.White else c.green,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenTrip(selectedTrip)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, c.cardBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("home_start_attendance_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = "Full List",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                // 3. Lifetime Revenue & Monthly Net Strip (Real data!)
-                item(key = "lifetime_revenue_strip") {
-                    Spacer(Modifier.height(10.dp))
+                // 2. ONLY 2 BIG, ESSENTIAL THUMB ACTIONS ABOVE THE FOLD
+                item(key = "essential_actions_row") {
+                    Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        CompactStatCard(
-                            label = "Lifetime Revenue",
-                            value = if (hideAmounts) "₹ ••••" else MoneyAndDates.formatPaise(lifetimeRevenuePaise),
-                            caption = if (collectedTodayPaise > 0L && !hideAmounts) {
-                                "Today +${MoneyAndDates.formatPaise(collectedTodayPaise)}"
-                            } else {
-                                "$lifetimePaymentsCount payment(s)"
-                            },
-                            icon = Icons.AutoMirrored.Rounded.TrendingUp,
-                            tint = c.green,
-                            tintBg = c.greenBg,
-                            onClick = onOpenReports,
-                            modifier = Modifier.weight(1f)
+                        BigDriverActionButton(
+                            label = "Collect Fee",
+                            caption = if (hideAmounts) "Tap to view" else "${displayDueRows.size} due",
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            containerColor = c.accent,
+                            contentColor = Color.White,
+                            onClick = onOpenFees,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_collect_fee_btn")
                         )
-                        CompactStatCard(
-                            label = "Month Net Profit",
-                            value = if (hideAmounts) "₹ ••••" else MoneyAndDates.formatPaise(netMonthPaise),
-                            caption = if (hideAmounts) "Expenses hidden" else "Spent ${MoneyAndDates.formatPaise(monthExpensesPaise)}",
-                            icon = Icons.Rounded.LocalGasStation,
-                            tint = if (netMonthPaise >= 0L) c.blue else c.red,
-                            tintBg = if (netMonthPaise >= 0L) c.blueBg else c.redBg,
-                            onClick = onOpenExpenses,
-                            modifier = Modifier.weight(1f)
+                        BigDriverActionButton(
+                            label = "Route Map",
+                            caption = "${activeStudents.size} stops",
+                            icon = Icons.Rounded.Map,
+                            containerColor = if (c.isDark) MaterialTheme.colorScheme.surfaceVariant else c.obsidian,
+                            contentColor = Color.White,
+                            onClick = onOpenRouteMap,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_route_map_btn")
                         )
                     }
                 }
 
-                // 3b. Live Animated Refer & Earn + Wallet Card
-                item(key = "live_referral_banner") {
-                    Spacer(Modifier.height(10.dp))
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        LiveReferralBannerCard(
-                            referralCode = referralCode,
-                            walletBalancePaise = walletBalancePaise,
-                            directReferrals = directReferrals,
-                            hideAmounts = hideAmounts,
-                            onOpenRefer = onOpenReferAndEarn
-                        )
-                    }
-                }
-
-                // 4. Live Trip Toggle Card with Progress Bar
-                item(key = "trip_toggle_bar") {
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenTrip(selectedTrip)
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, c.cardBorder),
-                        shadowElevation = if (c.isDark) 0.dp else 1.dp,
+                // 3. Subtle scroll indicator hinting earnings, wallet & dues below
+                item(key = "scroll_more_cue") {
+                    Spacer(Modifier.height(16.dp))
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            border = BorderStroke(0.8.dp, c.cardBorder)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                PulsingStatusDot(
-                                    color = if (selectedTrip == TripType.MORNING) c.green else c.amber,
-                                    size = 9.dp
+                                Text(
+                                    text = "Scroll for earnings, wallet & dues",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (selectedTrip == TripType.MORNING) "Morning Trip" else "Return Trip",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "$markedCount of ${activeStudents.size} marked • $unmarkedCount left",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                                EmberStatusToggle(
-                                    checked = selectedTrip == TripType.RETURN,
-                                    onCheckedChange = { isReturn ->
-                                        selectedTrip = if (isReturn) TripType.RETURN else TripType.MORNING
-                                    }
-                                )
-                            }
-                            // Animated horizontal progress track
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (c.isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFEEEEEA))
-                            ) {
-                                Box(
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = c.accent,
                                     modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(tripProgress.coerceAtLeast(0.02f))
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(if (selectedTrip == TripType.MORNING) c.green else c.accent)
+                                        .size(16.dp)
+                                        .graphicsLayer {
+                                            translationY = if (reduced) 0f else cueOffsetY * density
+                                        }
                                 )
                             }
                         }
                     }
                 }
 
-                // 5. Today's Attendance 4-col Compact Strip
-                item(key = "today_status_strip") {
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Today's Attendance",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "Open ›",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = c.accent,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onOpenTrip(selectedTrip) }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MiniStatusSquircle(
-                            count = presentCount,
-                            label = "Present",
-                            icon = Icons.Rounded.CheckCircle,
-                            tint = c.green,
-                            bg = c.greenBg,
-                            onClick = { onOpenTrip(selectedTrip) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        MiniStatusSquircle(
-                            count = absentCount,
-                            label = "Absent",
-                            icon = Icons.Rounded.ErrorOutline,
-                            tint = c.red,
-                            bg = c.redBg,
-                            onClick = { onOpenTrip(selectedTrip) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        MiniStatusSquircle(
-                            count = leaveCount,
-                            label = "Leave",
-                            icon = Icons.Rounded.PauseCircleOutline,
-                            tint = c.amber,
-                            bg = c.amberBg,
-                            onClick = { onOpenTrip(selectedTrip) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        MiniStatusSquircle(
-                            count = unmarkedCount,
-                            label = "Left",
-                            icon = Icons.Rounded.Schedule,
-                            tint = c.blue,
-                            bg = c.blueBg,
-                            onClick = { onOpenTrip(selectedTrip) },
-                            modifier = Modifier.weight(1f)
-                        )
+                // ================================================================
+                // BELOW THE FOLD — SLIDE-UP & CURVED MOTION ON SCROLL
+                // ================================================================
+
+                // 4. Ember Gradient Fees Hero Card
+                item(key = "ember_hero_card") {
+                    Spacer(Modifier.height(18.dp))
+                    CurvedScrollReveal(listState = listState, itemKey = "ember_hero_card", curveDirection = 1f) {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            EmberGradientHeroCard(
+                                label = "$monthLabel Fees",
+                                amountText = MoneyAndDates.formatPaise(collectedPaise),
+                                trendPillText = if (billedPaise > 0L) "↑ $collectionPercent% collected" else "Ready to collect",
+                                sparklinePoints = sparklinePoints,
+                                metrics = listOf(
+                                    Triple(MoneyAndDates.formatPaise(pendingPaise), "Pending", null),
+                                    Triple(activeStudents.size.toString(), "Students", null),
+                                    Triple(overdueRows.size.toString(), "Overdue", null)
+                                ),
+                                amountHidden = hideAmounts,
+                                onToggleHideAmount = { hideAmounts = !hideAmounts },
+                                onCardClick = onOpenFees,
+                                modifier = Modifier.testTag("home_hero_fees_card")
+                            )
+                        }
                     }
                 }
 
-                // 6. Quick Actions Row
-                item(key = "quick_actions_row") {
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "Quick Actions",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        QuickActionSquircleTile(
-                            label = "Roll Call",
-                            icon = Icons.Rounded.FactCheck,
-                            iconTint = c.accent,
-                            iconBg = c.accentSoft,
-                            onClick = { onOpenTrip(selectedTrip) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickActionSquircleTile(
-                            label = "Expenses",
-                            icon = Icons.Rounded.LocalGasStation,
-                            iconTint = c.red,
-                            iconBg = c.redBg,
-                            onClick = onOpenExpenses,
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickActionSquircleTile(
-                            label = "Remind",
-                            icon = Icons.Rounded.NotificationsActive,
-                            iconTint = c.green,
-                            iconBg = c.greenBg,
-                            onClick = onOpenReminders,
-                            badgeCount = overdueRows.size,
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickActionSquircleTile(
-                            label = "Reports",
-                            icon = Icons.Rounded.Assessment,
-                            iconTint = c.blue,
-                            iconBg = c.blueBg,
-                            onClick = onOpenReports,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // 7. Compact Active Dues / Overdue Cards
-                if (displayDueRows.isNotEmpty()) {
-                    item(key = "active_dues_header") {
-                        Spacer(Modifier.height(16.dp))
+                // 5. Lifetime Revenue & Monthly Net Profit Strip
+                item(key = "lifetime_revenue_strip") {
+                    Spacer(Modifier.height(12.dp))
+                    CurvedScrollReveal(listState = listState, itemKey = "lifetime_revenue_strip", curveDirection = -1f) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            CompactStatCard(
+                                label = "Lifetime Revenue",
+                                value = if (hideAmounts) "₹ ••••" else MoneyAndDates.formatPaise(lifetimeRevenuePaise),
+                                caption = if (collectedTodayPaise > 0L && !hideAmounts) {
+                                    "Today +${MoneyAndDates.formatPaise(collectedTodayPaise)}"
+                                } else {
+                                    "$lifetimePaymentsCount payment(s)"
+                                },
+                                icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                                tint = c.green,
+                                tintBg = c.greenBg,
+                                onClick = onOpenReports,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CompactStatCard(
+                                label = "Month Net Profit",
+                                value = if (hideAmounts) "₹ ••••" else MoneyAndDates.formatPaise(netMonthPaise),
+                                caption = if (hideAmounts) "Expenses hidden" else "Spent ${MoneyAndDates.formatPaise(monthExpensesPaise)}",
+                                icon = Icons.Rounded.LocalGasStation,
+                                tint = if (netMonthPaise >= 0L) c.blue else c.red,
+                                tintBg = if (netMonthPaise >= 0L) c.blueBg else c.redBg,
+                                onClick = onOpenExpenses,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // 6. Live Animated Refer & Earn + Wallet Card
+                item(key = "live_referral_banner") {
+                    Spacer(Modifier.height(12.dp))
+                    CurvedScrollReveal(listState = listState, itemKey = "live_referral_banner", curveDirection = 1f) {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            LiveReferralBannerCard(
+                                referralCode = referralCode,
+                                walletBalancePaise = walletBalancePaise,
+                                directReferrals = directReferrals,
+                                hideAmounts = hideAmounts,
+                                onOpenRefer = onOpenReferAndEarn
+                            )
+                        }
+                    }
+                }
+
+                // 7. More Tools Grid (tucked safely below fold)
+                item(key = "more_tools_row") {
+                    Spacer(Modifier.height(16.dp))
+                    CurvedScrollReveal(listState = listState, itemKey = "more_tools_row", curveDirection = -1f) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "More Tools",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = if (overdueRows.isNotEmpty()) "Overdue Fees" else "Upcoming Dues",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onBackground
+                                QuickActionSquircleTile(
+                                    label = "Students",
+                                    icon = Icons.Rounded.Groups,
+                                    iconTint = c.accent,
+                                    iconBg = c.accentSoft,
+                                    onClick = onOpenStudents,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (overdueRows.isNotEmpty()) c.red else c.accent
+                                QuickActionSquircleTile(
+                                    label = "Expenses",
+                                    icon = Icons.Rounded.LocalGasStation,
+                                    iconTint = c.red,
+                                    iconBg = c.redBg,
+                                    onClick = onOpenExpenses,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                QuickActionSquircleTile(
+                                    label = "Remind",
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    iconTint = c.green,
+                                    iconBg = c.greenBg,
+                                    onClick = onOpenReminders,
+                                    badgeCount = overdueRows.size,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                QuickActionSquircleTile(
+                                    label = "Reports",
+                                    icon = Icons.Rounded.Assessment,
+                                    iconTint = c.blue,
+                                    iconBg = c.blueBg,
+                                    onClick = onOpenReports,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 8. Overdue / Upcoming Dues (curvy slide-up cards)
+                if (displayDueRows.isNotEmpty()) {
+                    item(key = "active_dues_header") {
+                        Spacer(Modifier.height(18.dp))
+                        CurvedScrollReveal(listState = listState, itemKey = "active_dues_header", curveDirection = 1f) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "${displayDueRows.size}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                        text = if (overdueRows.isNotEmpty()) "Overdue Fees" else "Upcoming Dues",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onBackground
                                     )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (overdueRows.isNotEmpty()) c.red else c.accent
+                                    ) {
+                                        Text(
+                                            text = "${displayDueRows.size}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                        )
+                                    }
                                 }
+                                Text(
+                                    text = "View All ›",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = c.accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onOpenFees() }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
                             }
-                            Text(
-                                text = "View All ›",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = c.accent,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onOpenFees() }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                            )
                         }
                         Spacer(Modifier.height(6.dp))
                     }
 
-                    displayDueRows.take(5).forEach { row ->
-                        item(key = "due_card_${row.studentId}_${row.month}") {
+                    displayDueRows.take(5).forEachIndexed { idx, row ->
+                        val itemKey = "due_card_${row.studentId}_${row.month}"
+                        item(key = itemKey) {
                             val stu = studentById[row.studentId]
-                            Surface(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenStudentDetail(row.studentId)
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, c.cardBorder),
-                                shadowElevation = if (c.isDark) 0.dp else 1.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            CurvedScrollReveal(
+                                listState = listState,
+                                itemKey = itemKey,
+                                curveDirection = if (idx % 2 == 0) 1f else -1f
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onOpenStudentDetail(row.studentId)
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, c.cardBorder),
+                                    shadowElevation = if (c.isDark) 0.dp else 1.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(CircleShape)
-                                                .background(if (row.isOverdue) c.redBg else c.accentSoft),
-                                            contentAlignment = Alignment.Center
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            Text(
-                                                text = row.studentName.trim().take(2).uppercase(),
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = if (row.isOverdue) c.red else c.accent
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (row.isOverdue) c.redBg else c.accentSoft),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = row.studentName.trim().take(2).uppercase(),
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                    color = if (row.isOverdue) c.red else c.accent
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                Text(
+                                                    text = row.studentName,
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = row.billingCycleLabel.ifBlank { row.month },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = if (hideAmounts) "₹ •••" else MoneyAndDates.formatPaise(row.totalDuePaise),
+                                                    style = MaterialTheme.typography.titleSmall.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    color = if (row.isOverdue) c.red else MaterialTheme.colorScheme.onSurface,
+                                                    textAlign = TextAlign.End
+                                                )
+                                                StatusPill(
+                                                    label = if (row.isOverdue) "Overdue" else "Due",
+                                                    icon = if (row.isOverdue) Icons.Rounded.ErrorOutline else Icons.Rounded.Schedule,
+                                                    color = if (row.isOverdue) c.red else c.amber,
+                                                    bgColor = if (row.isOverdue) c.redBg else c.amberBg
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                            Text(
-                                                text = row.studentName,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = row.billingCycleLabel.ifBlank { row.month },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = if (hideAmounts) "₹ •••" else MoneyAndDates.formatPaise(row.totalDuePaise),
-                                                style = MaterialTheme.typography.titleSmall.copy(
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontFeatureSettings = "tnum"
-                                                ),
-                                                color = if (row.isOverdue) c.red else MaterialTheme.colorScheme.onSurface,
-                                                textAlign = TextAlign.End
-                                            )
-                                            StatusPill(
-                                                label = if (row.isOverdue) "Overdue" else "Due",
-                                                icon = if (row.isOverdue) Icons.Rounded.ErrorOutline else Icons.Rounded.Schedule,
-                                                color = if (row.isOverdue) c.red else c.amber,
-                                                bgColor = if (row.isOverdue) c.redBg else c.amberBg
-                                            )
-                                        }
-                                        Icon(
-                                            imageVector = Icons.Rounded.ChevronRight,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
+
+                                        TimelineRouteConnector(
+                                            fromLabel = stu?.pickupPoint?.ifBlank { "Pickup Stop" } ?: "Pickup Stop",
+                                            toLabel = row.schoolName.ifBlank { stu?.dropPoint?.ifBlank { "School" } ?: "School" },
+                                            badgeLabel = if (row.isOverdue) "Overdue" else "Pending"
                                         )
                                     }
-
-                                    TimelineRouteConnector(
-                                        fromLabel = stu?.pickupPoint?.ifBlank { "Pickup Stop" } ?: "Pickup Stop",
-                                        toLabel = row.schoolName.ifBlank { stu?.dropPoint?.ifBlank { "School" } ?: "School" },
-                                        badgeLabel = if (row.isOverdue) "Overdue" else "Pending"
-                                    )
                                 }
                             }
                         }
@@ -966,52 +1153,330 @@ fun HomeScreen(
     }
 }
 
+/**
+ * GPU-accelerated scroll-linked reveal with slide-up, gentle curved horizontal arc,
+ * subtle micro-tilt, and scale settle. Zero recomposition jank during scroll.
+ */
 @Composable
-private fun HeaderActionPill(
+private fun CurvedScrollReveal(
+    listState: LazyListState,
+    itemKey: Any,
+    curveDirection: Float = 1f,
+    content: @Composable () -> Unit
+) {
+    val reduced = LocalReducedMotion.current
+    val density = LocalDensity.current
+
+    val rawProgress by remember(listState, itemKey) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+            if (itemInfo == null) {
+                0f
+            } else {
+                val itemTop = (itemInfo.offset - layoutInfo.viewportStartOffset).toFloat()
+                // Reveal smoothly as the card enters the lower 28%..92% of the screen
+                val startOffset = viewportHeight * 1.02f
+                val endOffset = viewportHeight * 0.62f
+                ((startOffset - itemTop) / (startOffset - endOffset)).coerceIn(0f, 1f)
+            }
+        }
+    }
+
+    val easedProgress by animateFloatAsState(
+        targetValue = if (reduced) 1f else rawProgress,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+        label = "curvedReveal_$itemKey"
+    )
+
+    Box(
+        modifier = Modifier.graphicsLayer {
+            val t = if (reduced) 1f else easedProgress.coerceIn(0f, 1f)
+            val inv = 1f - t
+            val eased = 1f - inv * inv * inv
+            val arc = sin(t * PI).toFloat()
+            transformOrigin = TransformOrigin(0.5f, 1f)
+            alpha = 0.15f + 0.85f * eased
+            translationY = (1f - eased) * with(density) { 54.dp.toPx() }
+            translationX = arc * curveDirection * with(density) { 14.dp.toPx() }
+            rotationZ = (1f - eased) * curveDirection * 1.6f
+            val sc = 0.93f + 0.07f * eased
+            scaleX = sc
+            scaleY = sc
+        }
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun TripSegmentButton(
     label: String,
-    icon: ImageVector,
+    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = LocalSchoolAutoColors.current
+    val bg by animateColorAsState(
+        targetValue = if (selected) c.accent else Color.Transparent,
+        animationSpec = tween(220),
+        label = "tripSegBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(220),
+        label = "tripSegFg"
+    )
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = bg,
+        modifier = modifier.height(48.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = fg,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickAttendanceRow(
+    student: StudentEntity,
+    status: String?,
+    enabled: Boolean,
+    onMarkPresent: () -> Unit,
+    onMarkAbsent: () -> Unit,
+    onOpenStudent: () -> Unit
+) {
+    val c = LocalSchoolAutoColors.current
+    val isPresent = status == AttendanceStatus.PRESENT.code.uppercase()
+    val isAbsent = status == AttendanceStatus.ABSENT.code.uppercase()
+    val isLeave = status == AttendanceStatus.LEAVE.code.uppercase()
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (c.isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f) else Color(0xFFF8F8F5),
+        border = BorderStroke(
+            1.dp,
+            when {
+                isPresent -> c.green.copy(alpha = 0.35f)
+                isAbsent -> c.red.copy(alpha = 0.35f)
+                else -> c.cardBorder
+            }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenStudent)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                isPresent -> c.greenBg
+                                isAbsent -> c.redBg
+                                isLeave -> c.amberBg
+                                else -> c.accentSoft
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = student.name.trim().take(2).uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = when {
+                            isPresent -> c.green
+                            isAbsent -> c.red
+                            isLeave -> c.amber
+                            else -> c.accent
+                        }
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = student.name,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            isPresent -> "Present"
+                            isAbsent -> "Absent"
+                            isLeave -> "On Leave"
+                            student.pickupPoint.isNotBlank() -> student.pickupPoint
+                            else -> "Stop #${student.routeOrder}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when {
+                            isPresent -> c.green
+                            isAbsent -> c.red
+                            isLeave -> c.amber
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Big 48dp one-tap Present button
+            Surface(
+                onClick = onMarkPresent,
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+                color = if (isPresent) c.green else c.greenBg,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("home_quick_present_${student.id}")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    AnimatedContent(
+                        targetState = isPresent,
+                        transitionSpec = {
+                            (fadeIn(tween(140)) + slideInVertically { it / 2 }) togetherWith
+                                (fadeOut(tween(100)) + slideOutVertically { -it / 2 })
+                        },
+                        label = "quickPresentAnim"
+                    ) { checked ->
+                        if (checked) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Marked present",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "P",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = c.green
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Big 48dp one-tap Absent button
+            Surface(
+                onClick = onMarkAbsent,
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+                color = if (isAbsent) c.red else c.redBg,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("home_quick_absent_${student.id}")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    AnimatedContent(
+                        targetState = isAbsent,
+                        transitionSpec = {
+                            (fadeIn(tween(140)) + slideInVertically { it / 2 }) togetherWith
+                                (fadeOut(tween(100)) + slideOutVertically { -it / 2 })
+                        },
+                        label = "quickAbsentAnim"
+                    ) { checked ->
+                        if (checked) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Marked absent",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "A",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = c.red
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BigDriverActionButton(
+    label: String,
+    caption: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val haptics = LocalHapticFeedback.current
     Surface(
         onClick = {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
-        shape = RoundedCornerShape(999.dp),
-        color = Color.White,
-        modifier = modifier.height(48.dp)
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        shadowElevation = 2.dp,
+        modifier = modifier.height(60.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
-                    .background(c.accent),
+                    .background(contentColor.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                    tint = contentColor,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = c.obsidian,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.80f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1088,68 +1553,6 @@ private fun CompactStatCard(
                 color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun MiniStatusSquircle(
-    count: Int,
-    label: String,
-    icon: ImageVector,
-    tint: Color,
-    bg: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val c = LocalSchoolAutoColors.current
-    val haptics = LocalHapticFeedback.current
-    Surface(
-        onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onClick()
-        },
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, c.cardBorder),
-        shadowElevation = if (c.isDark) 0.dp else 1.dp,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 9.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(bg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = tint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
             )
         }
     }

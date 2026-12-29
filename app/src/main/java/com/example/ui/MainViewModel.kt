@@ -1320,6 +1320,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun markTodayAttendance(student: StudentEntity, trip: TripType, status: AttendanceStatus) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        val today = MoneyAndDates.todayIso()
+        viewModelScope.launch {
+            val prev = repo.markAttendance(driverId, student.id, today, trip, status)
+            _lastUndoAttendance.value = UndoAttendanceAction(prev, driverId, student.id, student.name, today, trip)
+            undoDismissJob?.cancel()
+            undoDismissJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(3500L)
+                _lastUndoAttendance.value = null
+            }
+            SyncWorker.enqueueImmediate(app)
+        }
+    }
+
+    fun markTodayAllPresent(trip: TripType) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        val activeIds = students.value.filter { it.active }.map { it.id }
+        if (activeIds.isEmpty()) return
+        viewModelScope.launch {
+            val count = repo.markAllPresent(driverId, activeIds, MoneyAndDates.todayIso(), trip)
+            SyncWorker.enqueueImmediate(app)
+            SoundEffectsManager.playSave(prefs.value.soundEffectsEnabled)
+            toast("All $count students marked present")
+        }
+    }
+
     fun addHoliday(date: String, reason: String, schoolId: String?) {
         if (!checkWritable()) return
         val driverId = prefs.value.driverId ?: return

@@ -829,7 +829,9 @@ private fun SchoolAutoShell(
                             referralCode = referralInfo.code,
                             walletBalancePaise = referralInfo.balancePaise,
                             directReferrals = referralInfo.directReferrals,
-                            onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn }
+                            onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn },
+                            onMarkAttendance = vm::markTodayAttendance,
+                            onMarkAllPresent = vm::markTodayAllPresent
                         )
                         MainTab.ATTENDANCE -> AttendanceScreen(
                             students = students,
