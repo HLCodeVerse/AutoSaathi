@@ -171,6 +171,43 @@ object ReferralWalletService {
         return cleanMsg.ifBlank { "Payment request failed. Please check your internet connection and retry." }
     }
 
+    fun isNotADriverError(err: Throwable?): Boolean {
+        val msg = err?.message.orEmpty()
+        return msg.contains("NOT_A_DRIVER", ignoreCase = true)
+    }
+
+    /**
+     * Converts raw Supabase / PostgREST RPC exceptions into clean, readable driver messages
+     * without leaking HTTP URLs, Authorization headers, or Postgres error codes.
+     */
+    fun formatReferralError(err: Throwable): String {
+        val raw = err.message.orEmpty()
+        val upper = raw.uppercase()
+        return when {
+            upper.contains("NOT_A_DRIVER") ->
+                "Your driver profile wasn't synced on the server yet. We tried syncing it — please tap Retry or save your Profile Settings once."
+            upper.contains("BLOCKED") ->
+                "Your account is currently blocked. Please contact AutoSaathi support."
+            upper.contains("JWT") || upper.contains("UNAUTHORIZED") || upper.contains("401") ->
+                "Session expired. Please sign in again."
+            upper.contains("PGRST202") || upper.contains("COULD NOT FIND THE FUNCTION") ->
+                "Referral service is temporarily unavailable. Please try again shortly."
+            upper.contains("UNKNOWNHOST") || upper.contains("UNABLE TO RESOLVE HOST") ||
+                upper.contains("NETWORK") || upper.contains("TIMEOUT") ->
+                "No internet connection. Please connect and tap Retry."
+            else -> {
+                val stripped = raw
+                    .substringBefore("\nURL:")
+                    .substringBefore("URL:")
+                    .substringBefore("Code:")
+                    .substringBefore("Headers:")
+                    .trim()
+                stripped.ifBlank { "Could not load referral details. Please tap Retry." }
+                    .take(140)
+            }
+        }
+    }
+
     /**
      * Calls `autosaathi.get_my_referral()` RPC.
      * Supports both single JSON object and single-element array responses defensively.

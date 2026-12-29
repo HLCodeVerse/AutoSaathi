@@ -205,7 +205,7 @@ fun ReferAndEarnScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -216,6 +216,20 @@ fun ReferAndEarnScreen(
                                     color = c.red,
                                     modifier = Modifier.weight(1f)
                                 )
+                                androidx.compose.material3.TextButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onRefresh()
+                                    },
+                                    enabled = !loading,
+                                    modifier = Modifier.testTag("refer_error_retry_button")
+                                ) {
+                                    Text(
+                                        text = "Retry",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = c.red
+                                    )
+                                }
                             }
                         }
                     }

@@ -274,6 +274,62 @@ class SchoolAutoRepository(
         )
     }
 
+    suspend fun saveGuardian(
+        driverId: String,
+        studentId: String,
+        name: String,
+        relation: String,
+        phone: String,
+        whatsappNumber: String,
+        isPrimary: Boolean = false,
+        existing: GuardianEntity? = null
+    ): GuardianEntity {
+        val now = MoneyAndDates.nowMs()
+        val cleanPhone = phone.trim()
+        val entity = GuardianEntity(
+            id = existing?.id ?: MoneyAndDates.newId(),
+            driverId = driverId,
+            studentId = studentId,
+            name = name.trim().ifBlank { "Parent" },
+            relation = relation.trim().ifBlank { "Parent" },
+            phone = cleanPhone,
+            whatsappNumber = whatsappNumber.trim().ifBlank { cleanPhone },
+            isPrimary = isPrimary,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+            deletedAt = null,
+            version = existing?.version ?: 1
+        )
+        dao.saveGuardianWithOutbox(
+            entity,
+            SyncOutboxEntity(
+                entityType = "guardians",
+                entityId = entity.id,
+                operation = "upsert",
+                payloadJson = json.encodeToString(entity.toRemote()),
+                expectedVersion = existing?.version ?: 0,
+                createdAtMs = now
+            )
+        )
+        return entity
+    }
+
+    suspend fun softDeleteGuardian(guardian: GuardianEntity) {
+        val now = MoneyAndDates.nowMs()
+        val deleted = guardian.copy(deletedAt = now, updatedAt = now)
+        dao.saveGuardianWithOutbox(
+            deleted,
+            SyncOutboxEntity(
+                entityType = "guardians",
+                entityId = deleted.id,
+                operation = "delete",
+                payloadJson = json.encodeToString(deleted.toRemote()),
+                expectedVersion = guardian.version,
+                createdAtMs = now
+            )
+        )
+    }
+
     // --- Attendance ---
     suspend fun markAttendance(
         driverId: String,
@@ -504,6 +560,22 @@ class SchoolAutoRepository(
         )
     }
 
+    suspend fun softDeleteInvoice(invoice: FeeInvoiceEntity) {
+        val now = MoneyAndDates.nowMs()
+        val deleted = invoice.copy(deletedAt = now, updatedAt = now)
+        dao.saveInvoiceWithOutbox(
+            deleted,
+            SyncOutboxEntity(
+                entityType = "fee_invoices",
+                entityId = deleted.id,
+                operation = "delete",
+                payloadJson = json.encodeToString(deleted.toRemote()),
+                expectedVersion = invoice.version,
+                createdAtMs = now
+            )
+        )
+    }
+
     suspend fun recordPayment(
         driverId: String,
         invoiceId: String,
@@ -683,6 +755,38 @@ class SchoolAutoRepository(
         )
     }
 
+    suspend fun softDeleteMessageLog(log: MessageLogEntity) {
+        val now = MoneyAndDates.nowMs()
+        val deleted = log.copy(deletedAt = now, updatedAt = now)
+        dao.saveMessageLogWithOutbox(
+            deleted,
+            SyncOutboxEntity(
+                entityType = "message_log",
+                entityId = deleted.id,
+                operation = "delete",
+                payloadJson = json.encodeToString(deleted.toRemote()),
+                expectedVersion = log.version,
+                createdAtMs = now
+            )
+        )
+    }
+
+    suspend fun softDeleteTemplate(template: MessageTemplateEntity) {
+        val now = MoneyAndDates.nowMs()
+        val deleted = template.copy(deletedAt = now, updatedAt = now)
+        dao.saveTemplateWithOutbox(
+            deleted,
+            SyncOutboxEntity(
+                entityType = "message_templates",
+                entityId = deleted.id,
+                operation = "delete",
+                payloadJson = json.encodeToString(deleted.toRemote()),
+                expectedVersion = template.version,
+                createdAtMs = now
+            )
+        )
+    }
+
     // --- Conflicts Resolution ---
     suspend fun resolveConflictKeepServer(conflict: SyncConflictEntity) {
         runCatching {
@@ -781,21 +885,42 @@ class SchoolAutoRepository(
             upiId = payload.upiId,
             language = AppLanguage.fromCode(payload.language)
         )
-        dao.upsertSchools(payload.schools.map { SchoolEntity(it.id, driverId, it.name, it.address, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertStudents(payload.students.map { StudentEntity(it.id, driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.billingCycle.ifBlank { "calendar" }) })
-        dao.upsertGuardians(payload.guardians.map { GuardianEntity(it.id, driverId, it.studentId, it.name, it.relation, it.phone, it.whatsappNumber, it.isPrimary, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertAttendanceList(payload.attendance.map { AttendanceEntity(it.id, driverId, it.studentId, it.date, it.trip, it.status, it.markedAt, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertHolidays(payload.holidays.map { HolidayEntity(it.id, driverId, it.date, it.reason, it.schoolId, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertInvoices(payload.invoices.map { FeeInvoiceEntity(it.id, driverId, it.studentId, it.month, it.amountPaise, it.discountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.periodStart, it.periodEnd, it.dueDate) })
-        dao.upsertPayments(payload.payments.map { PaymentEntity(it.id, driverId, it.invoiceId, it.amountPaise, it.mode, it.paidOn, it.receiptNo, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertExpenses(payload.expenses.map { ExpenseEntity(it.id, driverId, it.date, it.category, it.amountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertMessageLogs(payload.messageLogs.map { MessageLogEntity(it.id, driverId, it.studentId, it.type, it.channel, it.text, it.openedAt, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertTemplates(payload.templates.map { MessageTemplateEntity(it.id, driverId, it.type, it.language, it.body, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        // Enqueue restored rows so cloud gets them on next sync
-        payload.students.forEach {
-            dao.enqueueOutbox(SyncOutboxEntity(entityType = "students", entityId = it.id, operation = "upsert", payloadJson = json.encodeToString(StudentEntity(it.id, driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.billingCycle.ifBlank { "calendar" }).toRemote()), expectedVersion = 0, createdAtMs = now))
-        }
-        payload.schools.size + payload.students.size + payload.invoices.size + payload.payments.size
+        val schools = payload.schools.map { SchoolEntity(it.id, driverId, it.name, it.address, it.createdAt, it.updatedAt, it.deletedAt, it.version) }
+        val students = payload.students.map { StudentEntity(it.id, driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.billingCycle.ifBlank { "calendar" }) }
+        val guardians = payload.guardians.map { GuardianEntity(it.id, driverId, it.studentId, it.name, it.relation, it.phone, it.whatsappNumber, it.isPrimary, it.createdAt, it.updatedAt, it.deletedAt, it.version) }
+        val attendance = payload.attendance.map { AttendanceEntity(it.id, driverId, it.studentId, it.date, it.trip, it.status, it.markedAt, it.createdAt, it.updatedAt, it.deletedAt, it.version) }
+        val holidays = payload.holidays.map { HolidayEntity(it.id, driverId, it.date, it.reason, it.schoolId, it.createdAt, it.updatedAt, it.deletedAt, it.version) }
+        val invoices = payload.invoices.map { FeeInvoiceEntity(it.id, driverId, it.studentId, it.month, it.amountPaise, it.discountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.periodStart, it.periodEnd, it.dueDate) }
+        val payments = payload.payments.map { PaymentEntity(it.id, driverId, it.invoiceId, it.amountPaise, it.mode, it.paidOn, it.receiptNo, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version) }
+        val expenses = payload.expenses.map { ExpenseEntity(it.id, driverId, it.date, it.category, it.amountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version) }
+        val messageLogs = payload.messageLogs.map { MessageLogEntity(it.id, driverId, it.studentId, it.type, it.channel, it.text, it.openedAt, it.createdAt, it.updatedAt, it.deletedAt, it.version) }
+        val templates = payload.templates.map { MessageTemplateEntity(it.id, driverId, it.type, it.language, it.body, it.createdAt, it.updatedAt, it.deletedAt, it.version) }
+
+        dao.upsertSchools(schools)
+        dao.upsertStudents(students)
+        dao.upsertGuardians(guardians)
+        dao.upsertAttendanceList(attendance)
+        dao.upsertHolidays(holidays)
+        dao.upsertInvoices(invoices)
+        dao.upsertPayments(payments)
+        dao.upsertExpenses(expenses)
+        dao.upsertMessageLogs(messageLogs)
+        dao.upsertTemplates(templates)
+
+        // Enqueue ALL restored rows (parent-first) so Supabase receives the complete restore on sync
+        schools.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "schools", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        students.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "students", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        guardians.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "guardians", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        attendance.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "attendance", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        holidays.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "holidays", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        invoices.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "fee_invoices", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        payments.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "payments", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        expenses.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "expenses", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        messageLogs.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "message_log", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+        templates.forEach { dao.enqueueOutbox(SyncOutboxEntity(entityType = "message_templates", entityId = it.id, operation = if (it.deletedAt != null) "delete" else "upsert", payloadJson = json.encodeToString(it.toRemote()), expectedVersion = 0, createdAtMs = now)) }
+
+        schools.size + students.size + guardians.size + attendance.size + holidays.size +
+            invoices.size + payments.size + expenses.size + messageLogs.size + templates.size
     }
 
     suspend fun clearAllDriverData(driverId: String) {

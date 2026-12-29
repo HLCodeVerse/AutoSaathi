@@ -50,6 +50,7 @@ class SyncRepository(
 ) {
     private val client get() = SupabaseClientProvider.client
     private val json = SupabaseClientProvider.json
+    @Volatile private var driverRowConfirmedForUid: String? = null
 
     fun isNetworkAvailable(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
@@ -112,8 +113,11 @@ class SyncRepository(
                 )
             )
         }
-        // Trigger initial restore/sync if online
-        runCatching { syncAll(userId) }
+        // Ensure driver row exists on Supabase immediately (fixes NOT_A_DRIVER for new & existing users)
+        if (isNetworkAvailable()) {
+            runCatching { ensureDriverRowSynced(forceCheck = true) }
+            runCatching { syncAll(userId) }
+        }
         userId
     }
 
@@ -143,8 +147,62 @@ class SyncRepository(
                 updatedAt = now
             )
         )
-        runCatching { refreshSubscriptionAndServerTime(userId) }
+        if (isNetworkAvailable()) {
+            runCatching { ensureDriverRowSynced(forceCheck = true) }
+            runCatching { refreshSubscriptionAndServerTime(userId) }
+        }
         userId
+    }
+
+    /**
+     * Guarantees the authenticated user has a matching row in `autosaathi.drivers`.
+     * Only inserts/upserts if missing on Supabase so newer server profile edits are never overwritten.
+     */
+    suspend fun ensureDriverRowSynced(forceCheck: Boolean = false): Result<Boolean> = runCatching {
+        if (!isNetworkAvailable()) return@runCatching false
+        if (!ensureActiveSession()) return@runCatching false
+        val user = client.auth.currentUserOrNull() ?: client.auth.currentSessionOrNull()?.user
+        val authUid = user?.id ?: return@runCatching false
+        if (!forceCheck && driverRowConfirmedForUid == authUid) return@runCatching true
+
+        val existingLocal = dao.getDriver(authUid)
+        val now = MoneyAndDates.nowMs()
+        val localDriver = if (existingLocal != null) {
+            existingLocal
+        } else {
+            val metaName = runCatching {
+                user?.userMetadata?.get("name")?.jsonPrimitive?.content?.trim()
+            }.getOrNull().orEmpty()
+            val created = DriverEntity(
+                id = authUid,
+                name = metaName,
+                phone = "",
+                vehicleNo = "",
+                upiId = "",
+                language = prefs.current().language.code,
+                createdAt = now,
+                updatedAt = now
+            )
+            dao.upsertDriver(created)
+            created
+        }
+
+        val remoteIds = client.from("drivers")
+            .select(Columns.list("id")) {
+                filter { eq("id", authUid) }
+            }
+            .decodeList<IdRow>()
+
+        if (remoteIds.isEmpty()) {
+            val safeDriver = localDriver.copy(
+                createdAt = localDriver.createdAt.takeIf { it > 0L } ?: now,
+                updatedAt = localDriver.updatedAt.takeIf { it > 0L } ?: now
+            )
+            client.from("drivers").upsert(safeDriver.toRemote())
+            dao.deleteOutboxForEntity("drivers", authUid)
+        }
+        driverRowConfirmedForUid = authUid
+        true
     }
 
     suspend fun updatePassword(newPassword: String): Result<Unit> = runCatching {
@@ -160,6 +218,7 @@ class SyncRepository(
 
     suspend fun signOut(clearLocal: Boolean = false) {
         val driverId = prefs.current().driverId
+        driverRowConfirmedForUid = null
         runCatching { client.auth.signOut() }
         if (clearLocal && driverId != null) {
             dao.clearDriverData(driverId)
@@ -438,7 +497,7 @@ class SyncRepository(
         }
 
         val now = MoneyAndDates.nowMs()
-        // 1. Push outbox (parents first to avoid FK/RLS errors on fresh accounts)
+        // 1. Push outbox in bounded batches (parents first to avoid FK/RLS errors on fresh accounts)
         val tableOrder = mapOf(
             "drivers" to 0,
             "schools" to 1,
@@ -452,89 +511,97 @@ class SyncRepository(
             "message_log" to 4,
             "message_templates" to 4
         )
-        val ready = dao.getReadyOutboxItems(nowMs = now, limit = 150)
-            .sortedBy { tableOrder[it.entityType] ?: 10 }
+        runCatching { ensureDriverRowSynced(forceCheck = false) }
         var firstPushError: Exception? = null
+        val maxBatches = 6
+        var batchIndex = 0
+        while (batchIndex < maxBatches) {
+            batchIndex++
+            val batchNow = MoneyAndDates.nowMs()
+            val ready = dao.getReadyOutboxItems(nowMs = batchNow, limit = 150)
+                .sortedBy { tableOrder[it.entityType] ?: 10 }
+            if (ready.isEmpty()) break
 
-        val parentItems = ready.filter { (tableOrder[it.entityType] ?: 10) <= 2 }
-        val studentDependentTypes = setOf("guardians", "attendance", "fee_invoices", "message_log")
-        val dependentItems = ready.filter { it.entityType in studentDependentTypes }
-        val otherItems = ready.filter { (tableOrder[it.entityType] ?: 10) > 2 && it.entityType !in studentDependentTypes }
+            val parentItems = ready.filter { (tableOrder[it.entityType] ?: 10) <= 2 }
+            val studentDependentTypes = setOf("guardians", "attendance", "fee_invoices", "message_log")
+            val dependentItems = ready.filter { it.entityType in studentDependentTypes }
+            val otherItems = ready.filter { (tableOrder[it.entityType] ?: 10) > 2 && it.entityType !in studentDependentTypes }
 
-        // 1a. Push drivers, schools, and students FIRST so parent rows exist on the server
-        for (item in parentItems) {
-            try {
-                pushOutboxItem(item, authUid)
-            } catch (e: Exception) {
-                if (firstPushError == null) firstPushError = e
-            }
-        }
-
-        // 1b. Verify student_id existence on the server before pushing attendance/guardians/invoices/message_log
-        if (dependentItems.isNotEmpty()) {
-            val studentIdByLocalId = dependentItems.associate { item ->
-                val obj = runCatching { json.decodeFromString<JsonObject>(item.payloadJson) }.getOrNull()
-                item.localId to obj?.get("student_id")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-            }
-            val neededStudentIds = studentIdByLocalId.values.filterNotNull().distinct()
-            val serverStudentIds = if (neededStudentIds.isNotEmpty()) {
-                runCatching {
-                    neededStudentIds.chunked(100).flatMap { chunk ->
-                        client.from("students")
-                            .select(Columns.list("id")) {
-                                filter { isIn("id", chunk) }
-                            }
-                            .decodeList<IdRow>()
-                            .map { it.id }
-                    }.toMutableSet()
-                }.getOrNull()
-            } else {
-                mutableSetOf()
-            }
-
-            if (serverStudentIds != null) {
-                // Attempt immediate recovery for any student present locally but missing on the server
-                val missingIds = neededStudentIds.filter { it !in serverStudentIds }
-                for (missingId in missingIds) {
-                    val localStudent = dao.getStudentById(missingId)
-                    if (localStudent != null) {
-                        val uploaded = runCatching {
-                            client.from("students").upsert(localStudent.toRemote())
-                            dao.deleteOutboxForEntity("students", missingId)
-                            true
-                        }.getOrDefault(false)
-                        if (uploaded) {
-                            serverStudentIds.add(missingId)
-                        } else {
-                            // Ensure the student is queued immediately for next sync cycle
-                            ensureStudentQueued(localStudent)
-                        }
-                    }
-                }
-            }
-
-            // Push valid child items; prune orphaned rows whose parent student no longer exists anywhere
-            for (item in dependentItems) {
-                val sid = studentIdByLocalId[item.localId]
-                if (serverStudentIds != null && sid != null && sid !in serverStudentIds) {
-                    handleMissingParentStudent(item, sid)
-                    continue
-                }
+            // 1a. Push drivers, schools, and students FIRST so parent rows exist on the server
+            for (item in parentItems) {
                 try {
                     pushOutboxItem(item, authUid)
                 } catch (e: Exception) {
                     if (firstPushError == null) firstPushError = e
                 }
             }
-        }
 
-        // 1c. Push remaining items (holidays, expenses, templates, payments)
-        for (item in otherItems) {
-            try {
-                pushOutboxItem(item, authUid)
-            } catch (e: Exception) {
-                if (firstPushError == null) firstPushError = e
+            // 1b. Verify student_id existence on the server before pushing attendance/guardians/invoices/message_log
+            if (dependentItems.isNotEmpty()) {
+                val studentIdByLocalId = dependentItems.associate { item ->
+                    val obj = runCatching { json.decodeFromString<JsonObject>(item.payloadJson) }.getOrNull()
+                    item.localId to obj?.get("student_id")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                }
+                val neededStudentIds = studentIdByLocalId.values.filterNotNull().distinct()
+                val serverStudentIds = if (neededStudentIds.isNotEmpty()) {
+                    runCatching {
+                        neededStudentIds.chunked(100).flatMap { chunk ->
+                            client.from("students")
+                                .select(Columns.list("id")) {
+                                    filter { isIn("id", chunk) }
+                                }
+                                .decodeList<IdRow>()
+                                .map { it.id }
+                        }.toMutableSet()
+                    }.getOrNull()
+                } else {
+                    mutableSetOf()
+                }
+
+                if (serverStudentIds != null) {
+                    // Attempt immediate recovery for any student present locally but missing on the server
+                    val missingIds = neededStudentIds.filter { it !in serverStudentIds }
+                    for (missingId in missingIds) {
+                        val localStudent = dao.getStudentById(missingId)
+                        if (localStudent != null) {
+                            val uploaded = runCatching {
+                                client.from("students").upsert(localStudent.toRemote())
+                                dao.deleteOutboxForEntity("students", missingId)
+                                true
+                            }.getOrDefault(false)
+                            if (uploaded) {
+                                serverStudentIds.add(missingId)
+                            } else {
+                                ensureStudentQueued(localStudent)
+                            }
+                        }
+                    }
+                }
+
+                // Push valid child items; prune orphaned rows whose parent student no longer exists anywhere
+                for (item in dependentItems) {
+                    val sid = studentIdByLocalId[item.localId]
+                    if (serverStudentIds != null && sid != null && sid !in serverStudentIds) {
+                        handleMissingParentStudent(item, sid)
+                        continue
+                    }
+                    try {
+                        pushOutboxItem(item, authUid)
+                    } catch (e: Exception) {
+                        if (firstPushError == null) firstPushError = e
+                    }
+                }
             }
+
+            // 1c. Push remaining items (holidays, expenses, templates, payments)
+            for (item in otherItems) {
+                try {
+                    pushOutboxItem(item, authUid)
+                } catch (e: Exception) {
+                    if (firstPushError == null) firstPushError = e
+                }
+            }
+            if (firstPushError != null || ready.size < 150) break
         }
         if (firstPushError != null) throw firstPushError
 

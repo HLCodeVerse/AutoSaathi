@@ -327,6 +327,12 @@ interface SchoolAutoDao {
     }
 
     @Transaction
+    suspend fun saveGuardianWithOutbox(guardian: GuardianEntity, outbox: SyncOutboxEntity) {
+        upsertGuardians(listOf(guardian))
+        enqueueOutbox(outbox)
+    }
+
+    @Transaction
     suspend fun saveAttendanceWithOutbox(record: AttendanceEntity, outbox: SyncOutboxEntity) {
         upsertAttendance(record)
         enqueueOutbox(outbox)

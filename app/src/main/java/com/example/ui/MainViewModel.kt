@@ -1243,6 +1243,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveGuardian(
+        studentId: String,
+        name: String,
+        relation: String,
+        phone: String,
+        whatsappNumber: String,
+        isPrimary: Boolean = false,
+        existing: GuardianEntity? = null
+    ) {
+        if (!checkWritable()) return
+        val driverId = prefs.value.driverId ?: return
+        if (phone.isBlank() && name.isBlank()) {
+            toast("Enter guardian name or phone")
+            return
+        }
+        viewModelScope.launch {
+            repo.saveGuardian(driverId, studentId, name, relation, phone, whatsappNumber, isPrimary, existing)
+            SyncWorker.enqueueImmediate(app)
+            SoundEffectsManager.playSave(prefs.value.soundEffectsEnabled)
+            toast(if (existing == null) "Guardian added" else "Guardian updated")
+        }
+    }
+
+    fun deleteGuardian(guardian: GuardianEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.softDeleteGuardian(guardian)
+            SyncWorker.enqueueImmediate(app)
+            toast("Guardian deleted")
+        }
+    }
+
     // --- Attendance & Holidays ---
     fun markAttendance(student: StudentEntity, status: AttendanceStatus) {
         if (!checkWritable()) return
@@ -1364,6 +1396,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteInvoice(invoice: FeeInvoiceEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.softDeleteInvoice(invoice)
+            SyncWorker.enqueueImmediate(app)
+            toast("Invoice deleted")
+        }
+    }
+
     // --- Expenses ---
     fun saveExpense(date: String, category: ExpenseCategory, amountPaise: Long, note: String, existing: ExpenseEntity? = null) {
         if (!checkWritable()) return
@@ -1406,6 +1447,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.logOpenedMessage(driverId, studentId, type, channel, text)
             SyncWorker.enqueueImmediate(app)
+        }
+    }
+
+    fun deleteMessageLog(log: MessageLogEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.softDeleteMessageLog(log)
+            SyncWorker.enqueueImmediate(app)
+            toast("Message log deleted")
+        }
+    }
+
+    fun deleteTemplate(template: MessageTemplateEntity) {
+        if (!checkWritable()) return
+        viewModelScope.launch {
+            repo.softDeleteTemplate(template)
+            SyncWorker.enqueueImmediate(app)
+            toast("Template reset")
         }
     }
 
@@ -1478,7 +1537,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!silent) _referralError.value = "Session expired. Please sign in again."
                 return@launch
             }
-            ReferralWalletService.fetchMyReferral()
+            // Guarantee driver row exists in autosaathi.drivers before calling get_my_referral()
+            runCatching { syncRepo.ensureDriverRowSynced(forceCheck = false) }
+            var result = ReferralWalletService.fetchMyReferral()
+            if (result.isFailure && ReferralWalletService.isNotADriverError(result.exceptionOrNull())) {
+                runCatching { syncRepo.ensureDriverRowSynced(forceCheck = true) }
+                result = ReferralWalletService.fetchMyReferral()
+            }
+            result
                 .onSuccess { info ->
                     _referralInfo.value = info
                     _referralError.value = null
@@ -1491,7 +1557,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { err ->
                     if (!silent) {
-                        _referralError.value = err.message ?: "Could not load referral details."
+                        _referralError.value = ReferralWalletService.formatReferralError(err)
                     }
                 }
             _referralLoading.value = false
@@ -1521,7 +1587,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _applyReferralFeedback.value = false to "Session expired. Please sign in again."
                 return@launch
             }
-            ReferralWalletService.applyReferralCode(clean)
+            runCatching { syncRepo.ensureDriverRowSynced(forceCheck = false) }
+            var result = ReferralWalletService.applyReferralCode(clean)
+            val needsDriverRetry = (result.isFailure && ReferralWalletService.isNotADriverError(result.exceptionOrNull())) ||
+                (result.getOrNull() == com.example.data.remote.ApplyReferralStatus.NOT_A_DRIVER)
+            if (needsDriverRetry) {
+                runCatching { syncRepo.ensureDriverRowSynced(forceCheck = true) }
+                result = ReferralWalletService.applyReferralCode(clean)
+            }
+            result
                 .onSuccess { status ->
                     _applyReferralFeedback.value = status.isSuccess to status.userMessage
                     if (status.isSuccess) {
@@ -1534,7 +1608,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { err ->
                     SoundEffectsManager.playError(prefs.value.soundEffectsEnabled)
-                    _applyReferralFeedback.value = false to (err.message ?: "Could not apply referral code.")
+                    _applyReferralFeedback.value = false to ReferralWalletService.formatReferralError(err)
                 }
             _applyReferralBusy.value = false
         }
@@ -1612,11 +1686,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            ReferralWalletService.createSubscriptionOrder(
+            runCatching { syncRepo.ensureDriverRowSynced(forceCheck = false) }
+            var orderResult = ReferralWalletService.createSubscriptionOrder(
                 accessToken = token,
                 planCode = cleanPlanCode,
                 useWallet = useWallet
-            ).onSuccess { result ->
+            )
+            val orderNeedsDriverRetry = (orderResult.isFailure && ReferralWalletService.isNotADriverError(orderResult.exceptionOrNull())) ||
+                orderResult.getOrNull()?.errorCode?.contains("NOT_A_DRIVER", ignoreCase = true) == true
+            if (orderNeedsDriverRetry) {
+                runCatching { syncRepo.ensureDriverRowSynced(forceCheck = true) }
+                orderResult = ReferralWalletService.createSubscriptionOrder(
+                    accessToken = token,
+                    planCode = cleanPlanCode,
+                    useWallet = useWallet
+                )
+            }
+            orderResult.onSuccess { result ->
                 when (result.status) {
                     "approved" -> {
                         prefsStore.clearPendingPayment()
