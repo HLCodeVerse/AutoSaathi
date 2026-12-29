@@ -90,7 +90,7 @@ fun AutoSaathiBottomBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(68.dp)
+                    .height(64.dp)
             ) {
                 HorizontalDivider(
                     thickness = 0.8.dp,
@@ -99,7 +99,7 @@ fun AutoSaathiBottomBar(
                 )
 
                 val itemWidth = maxWidth / items.size.coerceAtLeast(1)
-                val barWidth = 36.dp
+                val barWidth = 28.dp
                 val barTargetOffset = itemWidth * safeIndex + (itemWidth - barWidth) / 2
                 val animatedBarOffset by animateDpAsState(
                     targetValue = barTargetOffset,
@@ -116,7 +116,7 @@ fun AutoSaathiBottomBar(
                         .align(Alignment.TopStart)
                         .offset(x = animatedBarOffset)
                         .width(barWidth)
-                        .height(3.5.dp)
+                        .height(3.dp)
                         .clip(RoundedCornerShape(bottomStart = 6.dp, bottomEnd = 6.dp))
                         .background(c.navBarIndicator)
                 )
@@ -125,7 +125,7 @@ fun AutoSaathiBottomBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     items.forEachIndexed { index, item ->
@@ -154,10 +154,10 @@ fun AutoSaathiBottomBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable(
                                     interactionSource = interactionSource,
-                                    indication = ripple(bounded = false, radius = 34.dp),
+                                    indication = ripple(bounded = false, radius = 32.dp),
                                     onClick = {
                                         if (!selected) {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -170,7 +170,7 @@ fun AutoSaathiBottomBar(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Box(
-                                modifier = Modifier.height(30.dp),
+                                modifier = Modifier.height(26.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -178,7 +178,7 @@ fun AutoSaathiBottomBar(
                                     contentDescription = item.label,
                                     tint = iconTint,
                                     modifier = Modifier
-                                        .size(25.dp)
+                                        .size(23.dp)
                                         .graphicsLayer {
                                             scaleX = iconScale
                                             scaleY = iconScale
@@ -188,17 +188,17 @@ fun AutoSaathiBottomBar(
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .offset(x = 11.dp, y = (-4).dp)
+                                            .offset(x = 10.dp, y = (-4).dp)
                                             .clip(CircleShape)
                                             .background(c.accent)
-                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            .padding(horizontal = 4.5.dp, vertical = 1.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = if (item.badgeCount > 99) "99+" else item.badgeCount.toString(),
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 10.sp,
-                                                lineHeight = 12.sp,
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 11.sp,
                                                 fontWeight = FontWeight.ExtraBold
                                             ),
                                             color = Color.White,
@@ -207,13 +207,13 @@ fun AutoSaathiBottomBar(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = item.label,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 14.sp
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp
                                 ),
                                 color = labelTint,
                                 maxLines = 1,

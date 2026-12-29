@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -68,6 +69,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSchoolAutoColors
+import java.time.LocalDate
+import kotlin.math.sin
 
 /**
  * Hardware-accelerated dark obsidian curved header with ultra-subtle diamond woven pattern.
@@ -126,8 +129,303 @@ fun ObsidianPatternHeader(
     )
 }
 
+enum class HeaderSeason(val badgeLabel: String) {
+    WINTER("Winter Season"),
+    NEW_YEAR("Happy New Year"),
+    SPRING_HOLI("Spring Festive"),
+    SUMMER("Sunny Season"),
+    MONSOON("Monsoon Drive"),
+    FESTIVE_DIWALI("Festive Season")
+}
+
+fun currentHeaderSeason(today: LocalDate = LocalDate.now()): HeaderSeason {
+    val m = today.monthValue
+    val d = today.dayOfMonth
+    return when {
+        (m == 12 && d >= 28) || (m == 1 && d <= 5) -> HeaderSeason.NEW_YEAR
+        m == 12 || m == 1 || m == 2 -> HeaderSeason.WINTER
+        m == 3 -> HeaderSeason.SPRING_HOLI
+        m in 4..6 -> HeaderSeason.SUMMER
+        m in 7..9 -> HeaderSeason.MONSOON
+        else -> HeaderSeason.FESTIVE_DIWALI
+    }
+}
+
 /**
- * Signature Vibrant Ember Gradient Hero Card inspired by the merchant dashboard reference.
+ * Live GPU-accelerated seasonal & festival animated header (like shopping apps):
+ *  - WINTER / NEW_YEAR (Dec–Feb): Deep twilight pine sky, crescent moon, twinkling stars,
+ *    drifting multi-depth snowfall with horizontal sway, and snow-dusted little pine trees!
+ *  - SPRING_HOLI (Mar): Warm dusk berry sky with drifting pastel powder specks.
+ *  - SUMMER (Apr–Jun): Warm amber sunset glow with soft floating golden light motes.
+ *  - MONSOON (Jul–Sep): Cool slate rain sky with gentle slanted rain streaks & soft clouds.
+ *  - FESTIVE_DIWALI (Oct–Nov): Deep indigo-plum festive sky with warm floating diya sparks.
+ */
+@Composable
+fun SeasonalFestivalHeader(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 26.dp,
+    season: HeaderSeason = remember { currentHeaderSeason() },
+    content: @Composable BoxScope.() -> Unit
+) {
+    val reduced = LocalReducedMotion.current
+    val transition = rememberInfiniteTransition(label = "seasonalHeader")
+    val animPhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "seasonPhase"
+    )
+    val twinklePhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "twinklePhase"
+    )
+
+    val phase = if (reduced) 0.25f else animPhase
+    val twinkle = if (reduced) 0.6f else twinklePhase
+
+    // Pre-seeded deterministic particle configs (zero allocation per frame)
+    val flakes = remember {
+        List(32) { idx ->
+            val seed = (idx * 37 + 13) % 100
+            val speed = 0.65f + ((idx * 17) % 10) * 0.14f
+            Triple(
+                seed / 100f,               // base X ratio
+                ((idx * 53) % 100) / 100f, // base Y offset
+                speed                      // fall speed multiplier
+            )
+        }
+    }
+    val stars = remember {
+        List(16) { idx ->
+            Triple(
+                ((idx * 29 + 7) % 94 + 3) / 100f,
+                ((idx * 19 + 5) % 44 + 4) / 100f,
+                1.0f + (idx % 3) * 0.55f
+            )
+        }
+    }
+
+    val skyBrush = remember(season) {
+        when (season) {
+            HeaderSeason.WINTER, HeaderSeason.NEW_YEAR -> Brush.verticalGradient(
+                listOf(Color(0xFF0C1826), Color(0xFF142738), Color(0xFF18222B))
+            )
+            HeaderSeason.SPRING_HOLI -> Brush.verticalGradient(
+                listOf(Color(0xFF1F122B), Color(0xFF2B1B36), Color(0xFF1A1421))
+            )
+            HeaderSeason.SUMMER -> Brush.verticalGradient(
+                listOf(Color(0xFF1E1712), Color(0xFF2A1D13), Color(0xFF171310))
+            )
+            HeaderSeason.MONSOON -> Brush.verticalGradient(
+                listOf(Color(0xFF0E1B24), Color(0xFF162B38), Color(0xFF132029))
+            )
+            HeaderSeason.FESTIVE_DIWALI -> Brush.verticalGradient(
+                listOf(Color(0xFF1A1026), Color(0xFF2B1626), Color(0xFF1C1317))
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius))
+            .background(skyBrush)
+            .drawBehind {
+                val w = size.width
+                val h = size.height
+
+                when (season) {
+                    HeaderSeason.WINTER, HeaderSeason.NEW_YEAR -> {
+                        // Soft icy moonlight halo + crisp crescent moon top-right
+                        val moonCenter = Offset(w * 0.77f, h * 0.24f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0x38DCEEFF), Color.Transparent),
+                                center = moonCenter,
+                                radius = 58.dp.toPx()
+                            ),
+                            radius = 58.dp.toPx(),
+                            center = moonCenter
+                        )
+                        drawCircle(
+                            color = Color(0xFFEAF3FF).copy(alpha = 0.9f),
+                            radius = 12.dp.toPx(),
+                            center = moonCenter
+                        )
+                        drawCircle(
+                            color = Color(0xFF112131),
+                            radius = 10.5.dp.toPx(),
+                            center = Offset(moonCenter.x - 4.dp.toPx(), moonCenter.y - 2.dp.toPx())
+                        )
+
+                        // Twinkling winter stars
+                        stars.forEachIndexed { idx, (sx, sy, sr) ->
+                            val localTwinkle = if (idx % 2 == 0) twinkle else 1f - twinkle
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.22f + 0.58f * localTwinkle),
+                                radius = sr.dp.toPx() * 0.65f,
+                                center = Offset(w * sx, h * sy)
+                            )
+                        }
+
+                        // Gentle snowbank rolling silhouette along bottom edge
+                        val hillPath = Path().apply {
+                            moveTo(0f, h)
+                            lineTo(0f, h - 18.dp.toPx())
+                            cubicTo(
+                                w * 0.24f, h - 30.dp.toPx(),
+                                w * 0.54f, h - 10.dp.toPx(),
+                                w * 0.78f, h - 22.dp.toPx()
+                            )
+                            quadraticTo(w * 0.90f, h - 28.dp.toPx(), w, h - 14.dp.toPx())
+                            lineTo(w, h)
+                            close()
+                        }
+                        drawPath(path = hillPath, color = Color.White.copy(alpha = 0.14f))
+
+                        // Little snow-dusted pine trees tucked cleanly on sides & horizon
+                        val trees = listOf(
+                            Triple(0.06f, 0.96f, 34f),
+                            Triple(0.14f, 0.98f, 26f),
+                            Triple(0.22f, 0.99f, 19f),
+                            Triple(0.76f, 0.99f, 21f),
+                            Triple(0.85f, 0.98f, 30f),
+                            Triple(0.94f, 0.96f, 38f)
+                        )
+                        trees.forEachIndexed { i, (txRatio, tyRatio, treeHeightDp) ->
+                            val tx = w * txRatio
+                            val baseY = h * tyRatio
+                            val th = treeHeightDp.dp.toPx()
+                            val tw = th * 0.52f
+                            val treeColor = if (i % 2 == 0) Color(0xFF0B2228) else Color(0xFF103038)
+                            val capColor = Color(0xFFEFF7FF).copy(alpha = 0.52f)
+
+                            // Trunk
+                            drawLine(
+                                color = Color(0xFF091318),
+                                start = Offset(tx, baseY),
+                                end = Offset(tx, baseY - th * 0.22f),
+                                strokeWidth = 3.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            // Two layered pine triangles
+                            val lower = Path().apply {
+                                moveTo(tx, baseY - th * 0.78f)
+                                lineTo(tx - tw * 0.62f, baseY - th * 0.14f)
+                                lineTo(tx + tw * 0.62f, baseY - th * 0.14f)
+                                close()
+                            }
+                            val upper = Path().apply {
+                                moveTo(tx, baseY - th)
+                                lineTo(tx - tw * 0.44f, baseY - th * 0.46f)
+                                lineTo(tx + tw * 0.44f, baseY - th * 0.46f)
+                                close()
+                            }
+                            val snowCap = Path().apply {
+                                moveTo(tx, baseY - th)
+                                lineTo(tx - tw * 0.22f, baseY - th * 0.73f)
+                                lineTo(tx, baseY - th * 0.70f)
+                                lineTo(tx + tw * 0.22f, baseY - th * 0.73f)
+                                close()
+                            }
+                            drawPath(lower, treeColor)
+                            drawPath(upper, treeColor)
+                            drawPath(snowCap, capColor)
+                        }
+
+                        // Live drifting snowfall (multi-depth soft flakes with smooth sway)
+                        flakes.forEachIndexed { idx, (baseX, baseY, speed) ->
+                            val yNorm = (baseY + phase * speed) % 1f
+                            val sway = sin((phase * 6.28318f * speed + idx * 0.7f).toDouble()).toFloat() * 12.dp.toPx()
+                            val px = (w * baseX + sway + w) % w
+                            val py = h * yNorm
+                            val radius = (1.3f + (idx % 3) * 0.9f).dp.toPx()
+                            val alpha = (0.28f + (idx % 4) * 0.16f) * (1f - (yNorm * 0.35f))
+                            drawCircle(
+                                color = Color.White.copy(alpha = alpha.coerceIn(0.15f, 0.85f)),
+                                radius = radius,
+                                center = Offset(px, py)
+                            )
+                        }
+                    }
+
+                    HeaderSeason.MONSOON -> {
+                        val dropColor = Color(0xFFA8D8FF).copy(alpha = 0.28f)
+                        flakes.take(26).forEachIndexed { idx, (bx, by, spd) ->
+                            val yNorm = (by + phase * spd * 1.8f) % 1f
+                            val px = (w * bx - yNorm * 22.dp.toPx() + w) % w
+                            val py = h * yNorm
+                            drawLine(
+                                color = dropColor,
+                                start = Offset(px, py),
+                                end = Offset(px - 4.dp.toPx(), py + 12.dp.toPx()),
+                                strokeWidth = 1.2.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+
+                    HeaderSeason.FESTIVE_DIWALI -> {
+                        val sparkColors = listOf(Color(0xFFFFB74D), Color(0xFFFF7043), Color(0xFFFFE082))
+                        flakes.take(24).forEachIndexed { idx, (bx, by, spd) ->
+                            val yNorm = (1f - ((by + phase * spd * 0.7f) % 1f))
+                            val sway = sin((phase * 6.28318f + idx).toDouble()).toFloat() * 8.dp.toPx()
+                            drawCircle(
+                                color = sparkColors[idx % sparkColors.size].copy(alpha = 0.25f + 0.45f * twinkle),
+                                radius = (1.6f + (idx % 3) * 0.8f).dp.toPx(),
+                                center = Offset((w * bx + sway + w) % w, h * yNorm)
+                            )
+                        }
+                    }
+
+                    HeaderSeason.SPRING_HOLI -> {
+                        val colors = listOf(Color(0xFFFF6E9E), Color(0xFFFFC107), Color(0xFF4DD0E1), Color(0xFFBA68C8))
+                        flakes.take(22).forEachIndexed { idx, (bx, by, spd) ->
+                            val yNorm = (by + phase * spd * 0.6f) % 1f
+                            val sway = sin((phase * 6.28318f + idx).toDouble()).toFloat() * 14.dp.toPx()
+                            drawCircle(
+                                color = colors[idx % colors.size].copy(alpha = 0.24f),
+                                radius = (2.8f + (idx % 3) * 1.4f).dp.toPx(),
+                                center = Offset((w * bx + sway + w) % w, h * yNorm)
+                            )
+                        }
+                    }
+
+                    HeaderSeason.SUMMER -> {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0x38FFAE42), Color.Transparent),
+                                center = Offset(w * 0.86f, h * 0.14f),
+                                radius = w * 0.56f
+                            ),
+                            radius = w * 0.56f,
+                            center = Offset(w * 0.86f, h * 0.14f)
+                        )
+                        flakes.take(18).forEachIndexed { idx, (bx, by, spd) ->
+                            val yNorm = (by + phase * spd * 0.4f) % 1f
+                            drawCircle(
+                                color = Color(0xFFFFD54F).copy(alpha = 0.18f + 0.16f * twinkle),
+                                radius = (1.5f + (idx % 3)).dp.toPx(),
+                                center = Offset(w * bx, h * yNorm)
+                            )
+                        }
+                    }
+                }
+            },
+        content = content
+    )
+}
+
+/**
+ * Compact, vibrant Ember Gradient Hero Card inspired by the merchant dashboard reference.
  * Features:
  *  - Smooth multi-stop diagonal orange gradient
  *  - Privacy eye toggle to hide/show rupee amount
@@ -185,7 +483,7 @@ fun EmberGradientHeroCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(
                 Brush.linearGradient(
                     colors = listOf(c.emberBright, c.accent, c.emberDeep),
@@ -219,18 +517,18 @@ fun EmberGradientHeroCard(
                     onCardClick()
                 }
             )
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.weight(1.15f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = Color.White.copy(alpha = 0.92f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -246,16 +544,16 @@ fun EmberGradientHeroCard(
                                 imageVector = if (amountHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = if (amountHidden) "Show amount" else "Hide amount",
                                 tint = Color.White.copy(alpha = 0.9f),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
                     Text(
                         text = if (amountHidden) "₹ •••••" else amountText,
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 34.sp,
-                            lineHeight = 38.sp,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 28.sp,
+                            lineHeight = 32.sp,
                             fontWeight = FontWeight.ExtraBold,
                             fontFeatureSettings = "tnum"
                         ),
@@ -264,7 +562,7 @@ fun EmberGradientHeroCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
 
                     Surface(
                         shape = RoundedCornerShape(999.dp),
@@ -272,10 +570,10 @@ fun EmberGradientHeroCard(
                     ) {
                         Text(
                             text = trendPillText,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = Color.White,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                         )
                     }
                 }
@@ -283,9 +581,9 @@ fun EmberGradientHeroCard(
                 // Animated Glowing Bezier Sparkline
                 Canvas(
                     modifier = Modifier
-                        .weight(0.9f)
-                        .height(86.dp)
-                        .padding(start = 6.dp, top = 8.dp, bottom = 4.dp)
+                        .weight(0.85f)
+                        .height(64.dp)
+                        .padding(start = 6.dp, top = 4.dp, bottom = 2.dp)
                 ) {
                     val w = size.width
                     val h = size.height
@@ -561,7 +859,7 @@ fun QuickActionSquircleTile(
                 scaleX = scale
                 scaleY = scale
             },
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, c.cardBorder),
         shadowElevation = if (c.isDark) 0.dp else 1.dp
@@ -570,14 +868,14 @@ fun QuickActionSquircleTile(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 12.dp),
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(13.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(iconBg),
                     contentAlignment = Alignment.Center
                 ) {
@@ -585,7 +883,7 @@ fun QuickActionSquircleTile(
                         imageVector = icon,
                         contentDescription = label,
                         tint = iconTint,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 Text(
@@ -646,11 +944,11 @@ fun ObsidianPillButton(
             onClick()
         },
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = containerColor,
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(50.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

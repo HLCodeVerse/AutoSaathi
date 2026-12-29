@@ -154,9 +154,11 @@ fun StudentsScreen(
     }
 
     val showActiveOnly = feeFilter != StudentFeeFilter.ON_HOLD
-    val filtered = remember(students, query, feeFilter, schoolMap, ledgerByStudent) {
+    val filtered = remember(students, query, feeFilter, schoolMap, ledgerByStudent, guardianByStudent) {
+        val q = query.trim()
         students.filter { st ->
             val row = ledgerByStudent[st.id]
+            val g = guardianByStudent[st.id]
             val matchesFilter = when (feeFilter) {
                 StudentFeeFilter.ALL -> st.active
                 StudentFeeFilter.DUE -> st.active && (row?.totalDuePaise ?: 0L) > 0L
@@ -164,11 +166,15 @@ fun StudentsScreen(
                 StudentFeeFilter.ON_HOLD -> !st.active
             }
             matchesFilter &&
-                (query.isBlank() ||
-                    st.name.contains(query, ignoreCase = true) ||
-                    st.studentClass.contains(query, ignoreCase = true) ||
-                    st.pickupPoint.contains(query, ignoreCase = true) ||
-                    schoolMap[st.schoolId]?.name.orEmpty().contains(query, ignoreCase = true))
+                (q.isEmpty() ||
+                    st.name.contains(q, ignoreCase = true) ||
+                    st.studentClass.contains(q, ignoreCase = true) ||
+                    st.pickupPoint.contains(q, ignoreCase = true) ||
+                    st.dropPoint.contains(q, ignoreCase = true) ||
+                    schoolMap[st.schoolId]?.name.orEmpty().contains(q, ignoreCase = true) ||
+                    g?.name.orEmpty().contains(q, ignoreCase = true) ||
+                    g?.phone.orEmpty().contains(q, ignoreCase = true) ||
+                    g?.whatsappNumber.orEmpty().contains(q, ignoreCase = true))
         }.sortedBy { it.routeOrder }
     }
 

@@ -2,15 +2,12 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -20,10 +17,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,18 +49,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backspace
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,13 +76,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +94,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +103,7 @@ import com.example.R
 import com.example.domain.AppLanguage
 import com.example.domain.BiometricAuthHelper
 import com.example.domain.SoundEffectsManager
+import com.example.ui.components.ObsidianPatternHeader
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalSoundEnabled
@@ -113,11 +114,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Modern AutoSaathi Login / Register experience:
- * - Animated atmospheric gradient + subtle floating route arcs & orbs Canvas
- * - Sleek rounded emblem & crisp wordmark
- * - Smooth spring-animated Sign In / Register switcher and elevated form sheet
- * - Clean minimal footer (no feature strip, no language selector)
+ * Minimal, editorial Auth experience inspired directly by the reference UI:
+ *  - Signature curved Obsidian header with embossed diamond lattice pattern
+ *  - Crisp AutoSaathiMark brand badge + compact Odia/Hindi/English glass pill switcher
+ *  - Luminous Warm Alabaster canvas with subtle geometric corner arc
+ *  - Gliding Obsidian pill Sign In / Register switcher
+ *  - Clean pure white rounded input fields with Ember Orange focus ring
+ *  - Bold Obsidian pill primary button featuring an Ember Orange arrow circle
  */
 @Composable
 fun AuthScreen(
@@ -133,6 +136,7 @@ fun AuthScreen(
     val c = LocalSchoolAutoColors.current
     val reduced = LocalReducedMotion.current
     val focusManager = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
 
     OverrideSystemBarIcons(darkStatusIcons = false, darkNavIcons = !c.isDark)
 
@@ -141,518 +145,528 @@ fun AuthScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    var entered by remember { mutableStateOf(false) }
+    var entered by remember { mutableStateOf(reduced) }
 
     LaunchedEffect(Unit) {
-        delay(50L)
+        if (!reduced) delay(40L)
         entered = true
     }
 
-    val motion = rememberInfiniteTransition(label = "authAtmo")
-    val drift by motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(8500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "drift"
-    )
-    val haloScale by motion.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "halo"
-    )
-
     val submitAction = {
         focusManager.clearFocus()
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (isRegister) onSignUp(name.trim(), email.trim(), password)
         else onSignIn(email.trim(), password)
     }
 
-    val primary = MaterialTheme.colorScheme.primary
-    val sheetBg = MaterialTheme.colorScheme.surface
-    val onSheet = MaterialTheme.colorScheme.onSurface
+    val pageBg = MaterialTheme.colorScheme.background
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val hairlineArcColor = if (c.isDark) Color.White.copy(alpha = 0.05f) else Color(0xFFE7E7E2)
+    val trackBg = if (c.isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFEBEBE6)
+    val ctaBg = if (c.isDark) c.accent else c.obsidian
+    val ctaContent = Color.White
+    val arrowCircleBg = if (c.isDark) Color.White.copy(alpha = 0.22f) else c.accent
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF0E0E0D),
-                        Color(0xFF171715),
-                        Color(0xFF121210)
-                    )
-                )
-            )
+            .background(pageBg)
     ) {
-        // Subtle animated atmospheric orbs & curved route path backdrop
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            val d = if (reduced) 0.4f else drift
+        // Subtle editorial corner hairline arc on the alabaster canvas
+        Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        c.accent.copy(alpha = 0.22f),
-                        Color.Transparent
-                    ),
-                    center = androidx.compose.ui.geometry.Offset(size.width * (0.2f + 0.14f * d), size.height * 0.16f),
-                    radius = size.width * 0.58f
-                ),
-                center = androidx.compose.ui.geometry.Offset(size.width * (0.2f + 0.14f * d), size.height * 0.16f),
-                radius = size.width * 0.58f
+                color = hairlineArcColor,
+                radius = size.minDimension * 0.28f,
+                center = Offset(size.width * 1.06f, size.height * 0.86f),
+                style = Stroke(width = 1.5.dp.toPx())
             )
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        primary.copy(alpha = 0.26f),
-                        Color.Transparent
-                    ),
-                    center = androidx.compose.ui.geometry.Offset(size.width * (0.86f - 0.12f * d), size.height * 0.26f),
-                    radius = size.width * 0.52f
-                ),
-                center = androidx.compose.ui.geometry.Offset(size.width * (0.86f - 0.12f * d), size.height * 0.26f),
-                radius = size.width * 0.52f
-            )
-            val routePath = androidx.compose.ui.graphics.Path().apply {
-                moveTo(-40f, size.height * 0.29f)
-                cubicTo(
-                    size.width * 0.30f, size.height * (0.14f + 0.04f * d),
-                    size.width * 0.68f, size.height * (0.37f - 0.04f * d),
-                    size.width + 40f, size.height * 0.21f
-                )
-            }
-            drawPath(
-                path = routePath,
-                color = Color.White.copy(alpha = 0.09f),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = 3f,
-                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(16f, 14f), 0f)
-                )
+                color = c.accent.copy(alpha = if (c.isDark) 0.14f else 0.16f),
+                radius = size.minDimension * 0.16f,
+                center = Offset(-size.width * 0.06f, size.height * 0.96f),
+                style = Stroke(width = 1.4.dp.toPx())
             )
         }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Compact Odia / Hindi / English Language Switcher
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+            // Top curved Obsidian diamond-lattice header (mirrors Home Ref Image 1)
+            ObsidianPatternHeader(cornerRadius = 32.dp) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.Center)
+                        .statusBarsPadding()
+                        .padding(horizontal = 22.dp)
+                        .padding(top = 12.dp, bottom = 30.dp)
                 ) {
+                    // Brand mark + compact language switcher pill
                     Row(
-                        modifier = Modifier.padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        AppLanguage.entries.forEach { langOption ->
-                            val isSel = langOption == selectedLanguage
-                            Surface(
-                                onClick = { onSelectLanguage(langOption) },
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isSel) c.action else Color.Transparent,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(36.dp)
-                                    .testTag("auth_lang_${langOption.code}")
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        Brush.linearGradient(listOf(c.emberBright, c.emberDeep))
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = langOption.nativeName,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (isSel) c.onAction else Color.White,
-                                        maxLines = 1
-                                    )
+                                AutoSaathiMark(
+                                    primaryColor = Color.White,
+                                    accentColor = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = s.appName,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.5).sp
+                                    ),
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = ".",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                                    color = c.accent
+                                )
+                            }
+                        }
+
+                        // Sleek frosted glass pill language switcher
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                AppLanguage.entries.forEach { langOption ->
+                                    val isSel = langOption == selectedLanguage
+                                    Surface(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectLanguage(langOption)
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (isSel) Color.White else Color.Transparent,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .height(34.dp)
+                                            .testTag("auth_lang_${langOption.code}")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 9.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = langOption.nativeName,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                                                ),
+                                                color = if (isSel) c.obsidian else Color.White.copy(alpha = 0.85f),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                        }
+                    }
+
+                    Spacer(Modifier.height(34.dp))
+
+                    // Crisp editorial greeting matching Ref Image 1
+                    AnimatedContent(
+                        targetState = isRegister,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 3 }) togetherWith
+                                fadeOut(tween(140))
+                        },
+                        label = "authHeaderText"
+                    ) { reg ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = if (reg) "Create account" else "Welcome back",
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontSize = 30.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.8).sp
+                                ),
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (reg) {
+                                    "Set up your driver console in seconds."
+                                } else {
+                                    "Sign in to manage daily rides and fees."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.68f)
+                            )
                         }
                     }
                 }
             }
 
-            // Hero Brand Zone
+            // Open minimal form area
             AnimatedVisibility(
                 visible = entered,
-                enter = fadeIn(tween(500)) + slideInVertically(tween(500)) { -it / 3 },
+                enter = fadeIn(tween(340, delayMillis = 80)) +
+                    slideInVertically(
+                        tween(380, delayMillis = 80, easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f))
+                    ) { 28 },
                 modifier = Modifier
+                    .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .weight(1f)
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 22.dp)
+                        .padding(top = 24.dp, bottom = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .size(104.dp)
-                                .graphicsLayer {
-                                    val sc = if (reduced) 1f else haloScale
-                                    scaleX = sc
-                                    scaleY = sc
-                                }
-                                .clip(RoundedCornerShape(34.dp))
-                                .background(c.accent.copy(alpha = 0.16f))
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            color = c.accentSoft,
-                            border = BorderStroke(3.dp, c.accent),
-                            shadowElevation = 14.dp,
-                            modifier = Modifier.size(92.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.dvr),
-                                contentDescription = s.appName,
-                                contentScale = ContentScale.Crop,
-                                alignment = Alignment.TopCenter,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    Text(
-                        text = s.appName,
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.8).sp
-                        ),
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Your smart school auto companion",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White.copy(alpha = 0.72f),
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            // Elevated Bottom Auth Sheet
-            AnimatedVisibility(
-                visible = entered,
-                enter = fadeIn(tween(420, delayMillis = 120)) +
-                    slideInVertically(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessLow
-                        )
-                    ) { it / 2 },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                    color = sheetBg,
-                    shadowElevation = 24.dp,
-                    tonalElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
+                    // Gliding pill Sign In / Create Account switcher
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .imePadding()
-                            .navigationBarsPadding()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 24.dp)
-                            .padding(top = 12.dp, bottom = 26.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(trackBg)
+                            .padding(4.dp)
                     ) {
+                        val halfWidth = maxWidth / 2
+                        val pillOffset by animateDpAsState(
+                            targetValue = if (isRegister) halfWidth else 0.dp,
+                            animationSpec = if (reduced) tween(0) else spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "authTabPill"
+                        )
+                        val activePillColor = if (c.isDark) c.accent else c.obsidian
                         Box(
                             modifier = Modifier
-                                .width(40.dp)
-                                .height(4.dp)
+                                .offset(x = pillOffset)
+                                .width(halfWidth)
+                                .height(44.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.outlineVariant)
+                                .background(activePillColor)
                         )
-
-                        Spacer(Modifier.height(20.dp))
-
-                        // Heading
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            AnimatedContent(
-                                targetState = isRegister,
-                                transitionSpec = {
-                                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 4 }) togetherWith
-                                        fadeOut(tween(140))
-                                },
-                                label = "authHeading"
-                            ) { reg ->
-                                Text(
-                                    text = if (reg) "Create Driver Account" else "Welcome back",
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = onSheet
-                                )
-                            }
-                            Text(
-                                text = if (isRegister) "Register with your email to get started" else "Sign in to open your daily dashboard",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = muted
-                            )
-                        }
-
-                        Spacer(Modifier.height(20.dp))
-
-                        // Animated Sliding Tab Switcher
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                                .padding(4.dp)
-                        ) {
-                            val halfWidth = maxWidth / 2
-                            val pillOffset by animateDpAsState(
-                                targetValue = if (isRegister) halfWidth else 0.dp,
-                                animationSpec = if (reduced) tween(0) else spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
-                                label = "authTabPill"
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(13.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                shadowElevation = 3.dp,
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            Box(
                                 modifier = Modifier
-                                    .offset(x = pillOffset)
-                                    .width(halfWidth)
-                                    .height(44.dp)
-                            ) {}
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(13.dp))
-                                        .clickable {
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        if (isRegister) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             isRegister = false
                                             onClearError()
                                         }
-                                        .testTag("auth_tab_signin"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = s.signIn,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (!isRegister) FontWeight.ExtraBold else FontWeight.SemiBold
-                                        ),
-                                        color = if (!isRegister) onSheet else muted,
-                                        maxLines = 1
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(13.dp))
-                                        .clickable {
+                                    }
+                                    .testTag("auth_tab_signin"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val textColor by animateColorAsState(
+                                    targetValue = if (!isRegister) Color.White else muted,
+                                    animationSpec = tween(180),
+                                    label = "signInText"
+                                )
+                                Text(
+                                    text = s.signIn,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (!isRegister) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        if (!isRegister) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             isRegister = true
                                             onClearError()
                                         }
-                                        .testTag("auth_tab_register"),
-                                    contentAlignment = Alignment.Center
+                                    }
+                                    .testTag("auth_tab_register"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val textColor by animateColorAsState(
+                                    targetValue = if (isRegister) Color.White else muted,
+                                    animationSpec = tween(180),
+                                    label = "registerText"
+                                )
+                                Text(
+                                    text = s.createAccount,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (isRegister) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
+                                    color = textColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(22.dp))
+
+                    val fieldColors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = if (c.isDark) c.cardBorder else Color(0xFFE6E6E1),
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedLeadingIconColor = c.accent,
+                        unfocusedLeadingIconColor = muted,
+                        focusedLabelColor = c.accent,
+                        unfocusedLabelColor = muted,
+                        cursorColor = c.accent
+                    )
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        AnimatedVisibility(
+                            visible = isRegister,
+                            enter = expandVertically(tween(240)) + fadeIn(tween(200)),
+                            exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
+                        ) {
+                            OutlinedTextField(
+                                value = name,
+                                onValueChange = { name = it; onClearError() },
+                                label = { Text(s.driverName) },
+                                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                singleLine = true,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("auth_name_input")
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = { email = it; onClearError() },
+                            label = { Text(s.email) },
+                            leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Email,
+                                imeAction = ImeAction.Next
+                            ),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_email_input")
+                        )
+
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it; onClearError() },
+                            label = { Text(s.password) },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showPassword = !showPassword
+                                    },
+                                    modifier = Modifier.size(48.dp)
                                 ) {
-                                    Text(
-                                        text = s.createAccount,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (isRegister) FontWeight.ExtraBold else FontWeight.SemiBold
-                                        ),
-                                        color = if (isRegister) onSheet else muted,
-                                        maxLines = 1
+                                    Icon(
+                                        if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Toggle password",
+                                        tint = muted
                                     )
                                 }
+                            },
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { if (!busy) submitAction() }),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_password_input")
+                        )
+
+                        AnimatedVisibility(visible = !errorText.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = c.redBg,
+                                border = BorderStroke(1.dp, c.red.copy(alpha = 0.28f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = errorText.orEmpty(),
+                                    color = c.red,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                )
                             }
                         }
 
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(6.dp))
 
-                        val fieldColors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            focusedLabelColor = primary,
-                            cursorColor = primary
+                        // Signature Obsidian Pill CTA with Ember Orange Arrow Circle (Ref Image 1)
+                        val ctaInteraction = remember { MutableInteractionSource() }
+                        val ctaPressed by ctaInteraction.collectIsPressedAsState()
+                        val ctaScale by animateFloatAsState(
+                            targetValue = if (ctaPressed && !reduced) 0.97f else 1f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "authCtaScale"
                         )
-
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            AnimatedVisibility(
-                                visible = isRegister,
-                                enter = expandVertically(tween(260)) + fadeIn(tween(220)),
-                                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
-                            ) {
-                                OutlinedTextField(
-                                    value = name,
-                                    onValueChange = { name = it; onClearError() },
-                                    label = { Text(s.driverName) },
-                                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                    singleLine = true,
-                                    colors = fieldColors,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("auth_name_input")
-                                )
-                            }
-
-                            OutlinedTextField(
-                                value = email,
-                                onValueChange = { email = it; onClearError() },
-                                label = { Text(s.email) },
-                                leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Email,
-                                    imeAction = ImeAction.Next
-                                ),
-                                singleLine = true,
-                                colors = fieldColors,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_email_input")
-                            )
-
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it; onClearError() },
-                                label = { Text(s.password) },
-                                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = { showPassword = !showPassword },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = "Toggle password"
-                                        )
-                                    }
-                                },
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Password,
-                                    imeAction = ImeAction.Done
-                                ),
-                                keyboardActions = KeyboardActions(onDone = { if (!busy) submitAction() }),
-                                singleLine = true,
-                                colors = fieldColors,
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_password_input")
-                            )
-
-                            AnimatedVisibility(visible = !errorText.isNullOrBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = c.redBg,
-                                    border = BorderStroke(1.dp, c.red.copy(alpha = 0.28f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = errorText.orEmpty(),
-                                        color = c.red,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                                    )
+                        Surface(
+                            onClick = submitAction,
+                            enabled = !busy,
+                            interactionSource = ctaInteraction,
+                            shape = RoundedCornerShape(999.dp),
+                            color = ctaBg,
+                            shadowElevation = if (c.isDark) 0.dp else 4.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .graphicsLayer {
+                                    scaleX = ctaScale
+                                    scaleY = ctaScale
                                 }
-                            }
-
-                            Spacer(Modifier.height(6.dp))
-
-                            Surface(
-                                onClick = submitAction,
-                                enabled = !busy,
-                                shape = RoundedCornerShape(18.dp),
-                                color = c.accent,
-                                shadowElevation = 6.dp,
+                                .testTag("auth_submit_button")
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(58.dp)
-                                    .testTag("auth_submit_button")
+                                    .fillMaxSize()
+                                    .padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    if (busy) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(22.dp),
-                                            strokeWidth = 2.5.dp,
-                                            color = c.onAccent
-                                        )
-                                    } else {
-                                        Text(
-                                            text = if (isRegister) s.createAccount else s.signIn,
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = c.onAccent
-                                        )
-                                        Spacer(Modifier.width(10.dp))
+                                if (busy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.4.dp,
+                                        color = ctaContent
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (isRegister) s.createAccount else s.signIn,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.2.sp
+                                        ),
+                                        color = ctaContent
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(arrowCircleBg),
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                             contentDescription = null,
-                                            tint = c.onAccent,
-                                            modifier = Modifier.size(20.dp)
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
                             }
                         }
+                    }
 
-                        Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(14.dp))
 
+                    // Accessible secondary mode switch
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isRegister = !isRegister
+                                onClearError()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isRegister) "Already registered?" else "New driver?",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = muted
+                            )
+                            Text(
+                                text = if (isRegister) s.signIn else s.createAccount,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.accent
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+
+                    // Calm trust caption
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = muted.copy(alpha = 0.65f),
+                            modifier = Modifier.size(14.dp)
+                        )
                         Text(
-                            text = if (isRegister) "Already have an account? Switch to Sign In" else "New driver? Create an account in seconds",
+                            text = "Offline-first & securely synced",
                             style = MaterialTheme.typography.labelSmall,
-                            color = muted,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    isRegister = !isRegister
-                                    onClearError()
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                            color = muted.copy(alpha = 0.72f)
                         )
                     }
+
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }
@@ -670,8 +684,11 @@ fun PinLockScreen(
     val soundOn = LocalSoundEnabled.current
     val reduced = LocalReducedMotion.current
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val activity = context as? FragmentActivity
     val scope = rememberCoroutineScope()
+
+    OverrideSystemBarIcons(darkStatusIcons = !c.isDark, darkNavIcons = !c.isDark)
 
     val biometricAvailable = remember(context) { BiometricAuthHelper.isAvailable(context) }
     val showFingerprint = biometricEnabled && biometricAvailable && activity != null
@@ -703,6 +720,7 @@ fun PinLockScreen(
 
     val titleColor = MaterialTheme.colorScheme.onBackground
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val hairlineArcColor = if (c.isDark) Color.White.copy(alpha = 0.05f) else Color(0xFFE7E7E2)
 
     Box(
         modifier = Modifier
@@ -710,21 +728,38 @@ fun PinLockScreen(
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center
     ) {
+        // Minimal geometric arcs echoing Splash & Walkthrough
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                color = hairlineArcColor,
+                radius = size.minDimension * 0.24f,
+                center = Offset(-size.width * 0.08f, size.height * 0.14f),
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+            drawCircle(
+                color = c.accent.copy(alpha = if (c.isDark) 0.14f else 0.18f),
+                radius = size.minDimension * 0.18f,
+                center = Offset(size.width * 1.04f, size.height * 0.84f),
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+        }
+
         Column(
             modifier = Modifier
                 .widthIn(max = 360.dp)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(modifier = Modifier.size(86.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    color = c.accentSoft,
-                    border = BorderStroke(2.5.dp, c.accent),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.fillMaxSize()
+            // Signature Ember Orange ringed driver avatar (Ref Image 1 Profile)
+            Box(modifier = Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .border(2.5.dp, c.accent, CircleShape)
+                        .padding(5.dp)
                 ) {
                     Image(
                         painter = painterResource(R.drawable.dvr),
@@ -738,7 +773,7 @@ fun PinLockScreen(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = c.accent,
+                    color = c.obsidian,
                     border = BorderStroke(2.dp, MaterialTheme.colorScheme.background),
                     modifier = Modifier
                         .size(28.dp)
@@ -748,68 +783,85 @@ fun PinLockScreen(
                         Icon(
                             imageVector = if (showFingerprint) Icons.Rounded.Fingerprint else Icons.Rounded.Lock,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = c.onAccent
+                            modifier = Modifier.size(15.dp),
+                            tint = Color.White
                         )
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+
+            Spacer(Modifier.height(18.dp))
+
             Text(
-                s.enterPin,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                text = s.enterPin,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.4).sp
+                ),
                 color = titleColor
             )
             Spacer(Modifier.height(6.dp))
-            if (showFingerprint) {
-                Text(
-                    text = "Tap fingerprint icon or enter 4-digit PIN",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = mutedColor,
-                    textAlign = TextAlign.Center
-                )
-            }
-            Spacer(Modifier.height(22.dp))
+            Text(
+                text = if (showFingerprint) "Use fingerprint or enter 4-digit PIN" else "Enter your 4-digit driver PIN",
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(26.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
                 modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
             ) {
                 repeat(4) { idx ->
                     val filled = idx < entered.length
                     val dotScale by animateFloatAsState(
-                        targetValue = if (filled && !reduced) 1.25f else 1f,
+                        targetValue = if (filled && !reduced) 1.2f else 1f,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                         label = "pinDot"
                     )
+                    val dotColor = when {
+                        wrong -> c.red
+                        filled -> c.accent
+                        else -> Color.Transparent
+                    }
                     Box(
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(16.dp)
                             .graphicsLayer {
                                 scaleX = dotScale
                                 scaleY = dotScale
                             }
                             .clip(CircleShape)
-                            .background(
-                                when {
-                                    wrong -> c.red
-                                    filled -> c.accent
-                                    else -> mutedColor.copy(alpha = 0.35f)
-                                }
+                            .background(dotColor)
+                            .border(
+                                width = if (filled || wrong) 0.dp else 1.8.dp,
+                                color = mutedColor.copy(alpha = 0.4f),
+                                shape = CircleShape
                             )
                     )
                 }
             }
 
-            if (wrong) {
-                Spacer(Modifier.height(12.dp))
-                Text(s.wrongPin, color = c.red, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            } else if (!bioMessage.isNullOrBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Text(bioMessage.orEmpty(), color = c.amber, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+            Box(modifier = Modifier.height(20.dp), contentAlignment = Alignment.Center) {
+                if (wrong) {
+                    Text(
+                        s.wrongPin,
+                        color = c.red,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                } else if (!bioMessage.isNullOrBlank()) {
+                    Text(
+                        bioMessage.orEmpty(),
+                        color = c.amber,
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(18.dp))
 
             val keys = listOf(
                 listOf("1", "2", "3"),
@@ -819,13 +871,14 @@ fun PinLockScreen(
             )
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 keys.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         row.forEach { key ->
                             if (key == "BIO" && !showFingerprint) {
                                 Spacer(Modifier.size(72.dp))
                             } else {
                                 Surface(
                                     onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         wrong = false
                                         bioMessage = null
                                         when (key) {
@@ -860,24 +913,36 @@ fun PinLockScreen(
                                         .size(72.dp)
                                         .testTag("pin_key_${key.lowercase()}"),
                                     shape = CircleShape,
-                                    color = if (key == "BIO") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    color = if (key == "BIO") c.accentSoft else MaterialTheme.colorScheme.surface,
+                                    shadowElevation = if (c.isDark || key == "DEL") 0.dp else 1.5.dp,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (key == "BIO") c.accent.copy(alpha = 0.55f) else c.cardBorder
+                                        when {
+                                            key == "BIO" -> c.accent.copy(alpha = 0.45f)
+                                            c.isDark -> c.cardBorder
+                                            else -> Color(0xFFEBEBE6)
+                                        }
                                     )
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         when (key) {
-                                            "DEL" -> Icon(Icons.Rounded.Backspace, contentDescription = "Delete", tint = titleColor)
+                                            "DEL" -> Icon(
+                                                Icons.Rounded.Backspace,
+                                                contentDescription = "Delete",
+                                                tint = titleColor.copy(alpha = 0.8f),
+                                                modifier = Modifier.size(22.dp)
+                                            )
                                             "BIO" -> Icon(
                                                 Icons.Rounded.Fingerprint,
                                                 contentDescription = "Unlock with Fingerprint",
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                modifier = Modifier.size(32.dp)
+                                                tint = c.accent,
+                                                modifier = Modifier.size(30.dp)
                                             )
                                             else -> Text(
                                                 key,
-                                                style = MaterialTheme.typography.headlineSmall,
+                                                style = MaterialTheme.typography.headlineSmall.copy(
+                                                    fontFeatureSettings = "tnum"
+                                                ),
                                                 fontWeight = FontWeight.Bold,
                                                 color = titleColor
                                             )

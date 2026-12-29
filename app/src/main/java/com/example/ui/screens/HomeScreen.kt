@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,26 +15,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FactCheck
-import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -40,6 +45,8 @@ import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -72,6 +79,7 @@ import com.example.data.local.AttendanceEntity
 import com.example.data.local.DriverEntity
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.GuardianEntity
+import com.example.data.local.PaymentEntity
 import com.example.data.local.SchoolEntity
 import com.example.data.local.StopCoord
 import com.example.data.local.StudentEntity
@@ -85,14 +93,17 @@ import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.EmberGradientHeroCard
 import com.example.ui.components.EmberStatusToggle
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HeaderSeason
 import com.example.ui.components.LiveAnnouncementBanner
-import com.example.ui.components.ObsidianPatternHeader
 import com.example.ui.components.PulsingStatusDot
 import com.example.ui.components.QuickActionSquircleTile
+import com.example.ui.components.SeasonalFestivalHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.SubscriptionReadOnlyBanner
 import com.example.ui.components.TimelineRouteConnector
+import com.example.ui.components.currentHeaderSeason
 import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalStrings
 import com.example.ui.theme.OverrideSystemBarIcons
@@ -104,6 +115,7 @@ fun HomeScreen(
     students: List<StudentEntity>,
     guardians: List<GuardianEntity> = emptyList(),
     expenses: List<ExpenseEntity> = emptyList(),
+    allPayments: List<PaymentEntity> = emptyList(),
     todayAttendance: List<AttendanceEntity>,
     currentMonthLedger: List<InvoiceLedgerRow>,
     stopCoords: Map<String, StopCoord> = emptyMap(),
@@ -117,6 +129,7 @@ fun HomeScreen(
     onOpenExpenses: () -> Unit,
     onOpenReports: () -> Unit,
     onOpenRouteMap: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
     onAddStudent: () -> Unit,
     onOpenStudents: () -> Unit,
     onOpenSubscription: () -> Unit,
@@ -129,24 +142,26 @@ fun HomeScreen(
     announcementText: String = "",
     hasPendingSubscriptionPayment: Boolean = false
 ) {
-    // Crisp white status icons against dark obsidian header
     OverrideSystemBarIcons(darkStatusIcons = false, darkNavIcons = !LocalSchoolAutoColors.current.isDark)
 
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
     val lang = LocalAppLanguage.current
+    val reduced = LocalReducedMotion.current
     val haptics = LocalHapticFeedback.current
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var hideAmounts by rememberSaveable { mutableStateOf(false) }
     val defaultTrip = remember { MoneyAndDates.recommendedTripNow() }
     var selectedTrip by rememberSaveable { mutableStateOf(defaultTrip) }
+    val season = remember { currentHeaderSeason() }
 
     val activeStudents = remember(students) { students.filter { it.active }.sortedBy { it.routeOrder } }
     val studentById = remember(students) { students.associateBy { it.id } }
     val monthIso = remember { MoneyAndDates.currentMonthIso() }
+    val todayIso = remember { MoneyAndDates.todayIso() }
     val monthLabel = remember(monthIso, lang) { MoneyAndDates.formatMonthLabel(monthIso, lang) }
-    val todayLabel = remember(lang) { MoneyAndDates.formatCompactHeaderDate(MoneyAndDates.todayIso(), lang) }
+    val todayLabel = remember(todayIso, lang) { MoneyAndDates.formatCompactHeaderDate(todayIso, lang) }
 
     val tripRecords by remember(todayAttendance, selectedTrip) {
         derivedStateOf {
@@ -156,7 +171,14 @@ fun HomeScreen(
     val presentCount = tripRecords.count { it.status.equals(AttendanceStatus.PRESENT.code, true) }
     val absentCount = tripRecords.count { it.status.equals(AttendanceStatus.ABSENT.code, true) }
     val leaveCount = tripRecords.count { it.status.equals(AttendanceStatus.LEAVE.code, true) }
-    val unmarkedCount = (activeStudents.size - tripRecords.size).coerceAtLeast(0)
+    val markedCount = presentCount + absentCount + leaveCount
+    val unmarkedCount = (activeStudents.size - markedCount).coerceAtLeast(0)
+    val tripProgressTarget = if (activeStudents.isNotEmpty()) (markedCount.toFloat() / activeStudents.size.toFloat()).coerceIn(0f, 1f) else 0f
+    val tripProgress by animateFloatAsState(
+        targetValue = tripProgressTarget,
+        animationSpec = tween(if (reduced) 0 else 420),
+        label = "tripProgressFill"
+    )
 
     val collectedPaise by remember(currentMonthLedger) {
         derivedStateOf { currentMonthLedger.sumOf { it.paidThisMonthPaise } }
@@ -167,7 +189,25 @@ fun HomeScreen(
     val billedPaise = (collectedPaise + pendingPaise).coerceAtLeast(0L)
     val collectionPercent = if (billedPaise > 0L) ((collectedPaise.toFloat() / billedPaise.toFloat()) * 100f).toInt().coerceIn(0, 100) else 0
 
-    // Sparkline points built from real ledger paid progression
+    // Real lifetime revenue, today's collection, and monthly expenses/net profit
+    val validPayments by remember(allPayments) {
+        derivedStateOf { allPayments.filter { it.deletedAt == null } }
+    }
+    val lifetimeRevenuePaise by remember(validPayments) {
+        derivedStateOf { validPayments.sumOf { it.amountPaise } }
+    }
+    val lifetimePaymentsCount = validPayments.size
+    val collectedTodayPaise by remember(validPayments, todayIso) {
+        derivedStateOf { validPayments.filter { it.paidOn == todayIso }.sumOf { it.amountPaise } }
+    }
+    val monthExpensesPaise by remember(expenses, monthIso) {
+        derivedStateOf {
+            expenses.filter { it.deletedAt == null && it.date.startsWith(monthIso) }.sumOf { it.amountPaise }
+        }
+    }
+    val netMonthPaise = collectedPaise - monthExpensesPaise
+
+    // Sparkline built from real ledger payments
     val sparklinePoints = remember(currentMonthLedger) {
         val sortedPaid = currentMonthLedger
             .sortedBy { it.studentName }
@@ -206,6 +246,13 @@ fun HomeScreen(
         }
     }
     val hasAlertDot = !syncStatus.isOnline || syncStatus.pendingCount > 0 || overdueRows.isNotEmpty()
+    val seasonIcon = when (season) {
+        HeaderSeason.WINTER -> Icons.Rounded.AcUnit
+        HeaderSeason.NEW_YEAR -> Icons.Rounded.AutoAwesome
+        HeaderSeason.SUMMER -> Icons.Rounded.WbSunny
+        HeaderSeason.MONSOON -> Icons.Rounded.WaterDrop
+        HeaderSeason.SPRING_HOLI, HeaderSeason.FESTIVE_DIWALI -> Icons.Rounded.AutoAwesome
+    }
 
     Box(
         modifier = Modifier
@@ -213,16 +260,15 @@ fun HomeScreen(
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
-        // Soft warm ambient glow fading gently below dark header on light theme
         if (!c.isDark) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
+                    .height(220.dp)
                     .align(Alignment.TopCenter)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(c.warmGlow, Color.Transparent)
+                            colors = listOf(Color(0xFFDCEBF8).copy(alpha = 0.55f), Color.Transparent)
                         )
                     )
             )
@@ -231,21 +277,21 @@ fun HomeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 600.dp)
+                .widthIn(max = 620.dp)
                 .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-            contentPadding = PaddingValues(bottom = 28.dp)
+            contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            // 1. Signature Curved Obsidian Header (Reference Image 1)
-            item(key = "obsidian_header") {
-                ObsidianPatternHeader(cornerRadius = 28.dp) {
+            // 1. Live Animated Seasonal & Festival Header (Winter snowfall + pine trees + moon!)
+            item(key = "seasonal_header") {
+                SeasonalFestivalHeader(cornerRadius = 26.dp, season = season) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 22.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 22.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Avatar + Notification/Sync Button
+                        // Top bar: Driver Avatar + Brand + Sync Bell
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -253,20 +299,20 @@ fun HomeScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         showProfileDialog = true
                                     }
-                                    .padding(end = 8.dp)
+                                    .padding(end = 6.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(42.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .background(Color.White.copy(alpha = 0.16f))
                                 ) {
                                     Image(
                                         painter = painterResource(R.drawable.dvr),
@@ -280,7 +326,7 @@ fun HomeScreen(
                                     Text(
                                         text = "$monthLabel • $todayLabel",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.65f),
+                                        color = Color.White.copy(alpha = 0.72f),
                                         maxLines = 1
                                     )
                                     Text(
@@ -298,7 +344,7 @@ fun HomeScreen(
                                     onOpenSyncSheet()
                                 },
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.12f),
+                                color = Color.White.copy(alpha = 0.14f),
                                 modifier = Modifier
                                     .size(48.dp)
                                     .testTag("home_sync_chip")
@@ -308,14 +354,14 @@ fun HomeScreen(
                                         imageVector = Icons.Rounded.NotificationsNone,
                                         contentDescription = "Sync status",
                                         tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(21.dp)
                                     )
                                     if (hasAlertDot) {
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.TopEnd)
-                                                .padding(top = 11.dp, end = 11.dp)
-                                                .size(9.dp)
+                                                .padding(top = 12.dp, end = 12.dp)
+                                                .size(8.dp)
                                                 .clip(CircleShape)
                                                 .background(c.accent)
                                         )
@@ -324,59 +370,84 @@ fun HomeScreen(
                             }
                         }
 
-                        // Warm Greeting
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Hello,",
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.Normal,
-                                    color = Color.White.copy(alpha = 0.78f)
+                        // Greeting + subtle seasonal/festival badge chip
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Hello, $driverFirstName",
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.4).sp
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            )
-                            Text(
-                                text = "$driverFirstName!",
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontSize = 30.sp,
-                                    lineHeight = 34.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.5).sp
-                                ),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.White.copy(alpha = 0.14f),
+                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.22f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = seasonIcon,
+                                        contentDescription = null,
+                                        tint = Color(0xFFD7ECFF),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = season.badgeLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
 
-                        // Crisp White Pill Search Bar with Route Map Chip (Reference Image 1)
+                        // Sleek Working Search Bar opening global SearchScreen
                         Surface(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOpenStudents()
+                                onOpenSearch()
                             },
                             shape = RoundedCornerShape(999.dp),
                             color = Color.White,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp)
+                                .height(48.dp)
                                 .testTag("home_search_bar")
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(start = 18.dp, end = 6.dp),
+                                    .padding(start = 15.dp, end = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = null,
-                                    tint = c.obsidian.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(21.dp)
+                                    tint = c.obsidian.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 Text(
-                                    text = "Search student or parent…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF70706C),
+                                    text = "Search student, phone, school…",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                                    color = Color(0xFF6B6B68),
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -387,25 +458,25 @@ fun HomeScreen(
                                         onOpenRouteMap()
                                     },
                                     shape = CircleShape,
-                                    color = Color(0xFFF3F2EE),
-                                    modifier = Modifier.size(44.dp)
+                                    color = Color(0xFFF1F1ED),
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.Map,
                                             contentDescription = "Route Map",
                                             tint = c.obsidian,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
                             }
                         }
 
-                        // Dual Crisp White Quick Action Pills (Reference Image 1)
+                        // Compact Dual Quick Action Pills
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             HeaderActionPill(
                                 label = "Start trip",
@@ -428,17 +499,16 @@ fun HomeScreen(
                 }
             }
 
-            // Optional Live Announcement / Read-only Banners
             if (announcementText.isNotBlank()) {
                 item(key = "announcement") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         LiveAnnouncementBanner(text = announcementText)
                     }
                 }
             }
             if (subscriptionEval.isReadOnly) {
                 item(key = "readonly_banner") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         SubscriptionReadOnlyBanner(
                             eval = subscriptionEval,
                             onOpenSubscription = onOpenSubscription
@@ -447,70 +517,22 @@ fun HomeScreen(
                 }
             }
 
-            // Empty State if no students added yet
             if (activeStudents.isEmpty()) {
                 item(key = "empty_state") {
                     Box(modifier = Modifier.padding(16.dp)) {
                         EmptyStateCard(
                             icon = Icons.Rounded.DirectionsBus,
                             title = "No students yet",
-                            subtitle = "Add your first student to unlock live trips, attendance, and automatic fee tracking.",
+                            subtitle = "Add your first student to unlock trips, attendance, and automatic fee tracking.",
                             actionLabel = "Add student",
                             onAction = onAddStudent
                         )
                     }
                 }
             } else {
-                // 2. Live Trip Toggle Bar (Reference Image 2's glowing green "Open" switch)
-                item(key = "trip_toggle_bar") {
-                    Spacer(Modifier.height(14.dp))
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, c.cardBorder),
-                        shadowElevation = if (c.isDark) 0.dp else 2.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            PulsingStatusDot(
-                                color = if (selectedTrip == TripType.MORNING) c.green else c.amber,
-                                size = 10.dp
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (selectedTrip == TripType.MORNING) "Morning Trip" else "Return Trip",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${presentCount + absentCount + leaveCount}/${activeStudents.size} marked today • tap switch",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            EmberStatusToggle(
-                                checked = selectedTrip == TripType.RETURN,
-                                onCheckedChange = { isReturn ->
-                                    selectedTrip = if (isReturn) TripType.RETURN else TripType.MORNING
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // 3. Signature Ember Orange Gradient Hero Card with Bezier Sparkline (Reference Image 2)
+                // 2. Compact Ember Gradient Fees Hero Card
                 item(key = "ember_hero_card") {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         EmberGradientHeroCard(
                             label = "$monthLabel Fees",
@@ -530,9 +552,116 @@ fun HomeScreen(
                     }
                 }
 
-                // 4. Today's Status Strip — 4 Pastel Squircle Tiles (Reference Image 2)
+                // 3. Lifetime Revenue & Monthly Net Strip (Real data!)
+                item(key = "lifetime_revenue_strip") {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CompactStatCard(
+                            label = "Lifetime Revenue",
+                            value = if (hideAmounts) "₹ ••••" else MoneyAndDates.formatPaise(lifetimeRevenuePaise),
+                            caption = if (collectedTodayPaise > 0L && !hideAmounts) {
+                                "Today +${MoneyAndDates.formatPaise(collectedTodayPaise)}"
+                            } else {
+                                "$lifetimePaymentsCount payment(s)"
+                            },
+                            icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                            tint = c.green,
+                            tintBg = c.greenBg,
+                            onClick = onOpenReports,
+                            modifier = Modifier.weight(1f)
+                        )
+                        CompactStatCard(
+                            label = "Month Net Profit",
+                            value = if (hideAmounts) "₹ ••••" else MoneyAndDates.formatPaise(netMonthPaise),
+                            caption = if (hideAmounts) "Expenses hidden" else "Spent ${MoneyAndDates.formatPaise(monthExpensesPaise)}",
+                            icon = Icons.Rounded.LocalGasStation,
+                            tint = if (netMonthPaise >= 0L) c.blue else c.red,
+                            tintBg = if (netMonthPaise >= 0L) c.blueBg else c.redBg,
+                            onClick = onOpenExpenses,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // 4. Live Trip Toggle Card with Progress Bar
+                item(key = "trip_toggle_bar") {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenTrip(selectedTrip)
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        shadowElevation = if (c.isDark) 0.dp else 1.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                PulsingStatusDot(
+                                    color = if (selectedTrip == TripType.MORNING) c.green else c.amber,
+                                    size = 9.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (selectedTrip == TripType.MORNING) "Morning Trip" else "Return Trip",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "$markedCount of ${activeStudents.size} marked • $unmarkedCount left",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                EmberStatusToggle(
+                                    checked = selectedTrip == TripType.RETURN,
+                                    onCheckedChange = { isReturn ->
+                                        selectedTrip = if (isReturn) TripType.RETURN else TripType.MORNING
+                                    }
+                                )
+                            }
+                            // Animated horizontal progress track
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (c.isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFEEEEEA))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(tripProgress.coerceAtLeast(0.02f))
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (selectedTrip == TripType.MORNING) c.green else c.accent)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 5. Today's Attendance 4-col Compact Strip
                 item(key = "today_status_strip") {
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(14.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -542,17 +671,17 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = "Today's Attendance",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
                             text = "Open ›",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = c.accent,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { onOpenTrip(selectedTrip) }
-                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -560,7 +689,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MiniStatusSquircle(
                             count = presentCount,
@@ -601,21 +730,21 @@ fun HomeScreen(
                     }
                 }
 
-                // 5. Quick Actions Row — 4 Crisp Pastel Tiles (Reference Image 2)
+                // 6. Quick Actions Row
                 item(key = "quick_actions_row") {
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(14.dp))
                     Text(
                         text = "Quick Actions",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         QuickActionSquircleTile(
                             label = "Roll Call",
@@ -626,11 +755,11 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f)
                         )
                         QuickActionSquircleTile(
-                            label = "Students",
-                            icon = Icons.Rounded.Groups,
-                            iconTint = c.violet,
-                            iconBg = c.violetBg,
-                            onClick = onOpenStudents,
+                            label = "Expenses",
+                            icon = Icons.Rounded.LocalGasStation,
+                            iconTint = c.red,
+                            iconBg = c.redBg,
+                            onClick = onOpenExpenses,
                             modifier = Modifier.weight(1f)
                         )
                         QuickActionSquircleTile(
@@ -653,10 +782,10 @@ fun HomeScreen(
                     }
                 }
 
-                // 6. Active Dues / Route Cards with Dashed Timeline (Reference Image 1)
+                // 7. Compact Active Dues / Overdue Cards
                 if (displayDueRows.isNotEmpty()) {
                     item(key = "active_dues_header") {
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(16.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -670,7 +799,7 @@ fun HomeScreen(
                             ) {
                                 Text(
                                     text = if (overdueRows.isNotEmpty()) "Overdue Fees" else "Upcoming Dues",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Surface(
@@ -681,21 +810,21 @@ fun HomeScreen(
                                         text = "${displayDueRows.size}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                         color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
                                     )
                                 }
                             }
                             Text(
                                 text = "View All ›",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = c.accent,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable { onOpenFees() }
-                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                     }
 
                     displayDueRows.take(5).forEach { row ->
@@ -706,38 +835,37 @@ fun HomeScreen(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onOpenStudentDetail(row.studentId)
                                 },
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, c.cardBorder),
-                                shadowElevation = if (c.isDark) 0.dp else 2.dp,
+                                shadowElevation = if (c.isDark) 0.dp else 1.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 5.dp)
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        // Circular initials badge
                                         Box(
                                             modifier = Modifier
-                                                .size(44.dp)
+                                                .size(38.dp)
                                                 .clip(CircleShape)
                                                 .background(if (row.isOverdue) c.redBg else c.accentSoft),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = row.studentName.trim().take(2).uppercase(),
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                                                 color = if (row.isOverdue) c.red else c.accent
                                             )
                                         }
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                             Text(
                                                 text = row.studentName,
                                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -747,15 +875,15 @@ fun HomeScreen(
                                             )
                                             Text(
                                                 text = row.billingCycleLabel.ifBlank { row.month },
-                                                style = MaterialTheme.typography.bodySmall,
+                                                style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1
                                             )
                                         }
-                                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
                                                 text = if (hideAmounts) "₹ •••" else MoneyAndDates.formatPaise(row.totalDuePaise),
-                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                style = MaterialTheme.typography.titleSmall.copy(
                                                     fontWeight = FontWeight.ExtraBold,
                                                     fontFeatureSettings = "tnum"
                                                 ),
@@ -773,11 +901,10 @@ fun HomeScreen(
                                             imageVector = Icons.Rounded.ChevronRight,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
 
-                                    // Dashed orange route timeline connector matching Reference Image 1
                                     TimelineRouteConnector(
                                         fromLabel = stu?.pickupPoint?.ifBlank { "Pickup Stop" } ?: "Pickup Stop",
                                         toLabel = row.schoolName.ifBlank { stu?.dropPoint?.ifBlank { "School" } ?: "School" },
@@ -825,7 +952,7 @@ private fun HeaderActionPill(
         },
         shape = RoundedCornerShape(999.dp),
         color = Color.White,
-        modifier = modifier.height(50.dp)
+        modifier = modifier.height(48.dp)
     ) {
         Row(
             modifier = Modifier
@@ -836,7 +963,7 @@ private fun HeaderActionPill(
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(c.accent),
                 contentAlignment = Alignment.Center
@@ -845,13 +972,90 @@ private fun HeaderActionPill(
                     imageVector = icon,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = c.obsidian,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactStatCard(
+    label: String,
+    value: String,
+    caption: String,
+    icon: ImageVector,
+    tint: Color,
+    tintBg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalSchoolAutoColors.current
+    val haptics = LocalHapticFeedback.current
+    Surface(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, c.cardBorder),
+        shadowElevation = if (c.isDark) 0.dp else 1.dp,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(tintBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -876,7 +1080,7 @@ private fun MiniStatusSquircle(
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, c.cardBorder),
         shadowElevation = if (c.isDark) 0.dp else 1.dp,
@@ -885,14 +1089,14 @@ private fun MiniStatusSquircle(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 12.dp),
+                .padding(horizontal = 4.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(bg),
                 contentAlignment = Alignment.Center
             ) {
@@ -900,12 +1104,12 @@ private fun MiniStatusSquircle(
                     imageVector = icon,
                     contentDescription = label,
                     tint = tint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Text(
                 text = count.toString(),
-                style = MaterialTheme.typography.titleMedium.copy(
+                style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.ExtraBold,
                     fontFeatureSettings = "tnum"
                 ),

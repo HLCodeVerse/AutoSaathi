@@ -69,6 +69,7 @@ import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.RouteMapScreen
 import com.example.ui.screens.SchoolsScreen
+import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudentDetailScreen
 import com.example.ui.screens.StudentsScreen
@@ -96,6 +97,7 @@ private enum class MainTab(
 ) {
     HOME("nav_home", Icons.Rounded.Home, Icons.Outlined.Home),
     STUDENTS("nav_students", Icons.Rounded.Groups, Icons.Outlined.Groups),
+    ATTENDANCE("nav_attendance", Icons.Rounded.FactCheck, Icons.Outlined.FactCheck),
     FEES("nav_fees", Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     MORE("nav_more", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz)
 }
@@ -103,6 +105,7 @@ private enum class MainTab(
 private sealed interface OverlayRoute {
     data object None : OverlayRoute
     data object Attendance : OverlayRoute
+    data object Search : OverlayRoute
     data class StudentDetail(val studentId: String) : OverlayRoute
     data object Schools : OverlayRoute
     data object Reminders : OverlayRoute
@@ -420,6 +423,7 @@ private fun SchoolAutoShell(
                         val label = when (tab) {
                             MainTab.HOME -> s.navHome
                             MainTab.STUDENTS -> s.navStudents
+                            MainTab.ATTENDANCE -> s.navAttendance
                             MainTab.FEES -> s.navFees
                             MainTab.MORE -> s.navMore
                         }
@@ -496,6 +500,29 @@ private fun SchoolAutoShell(
                     onOpenSubscription = { overlay = OverlayRoute.Subscription },
                     guardians = guardians,
                     onDismissUndo = vm::dismissUndoAttendance,
+                    onBack = { overlay = OverlayRoute.None }
+                )
+                OverlayRoute.Search -> SearchScreen(
+                    students = students,
+                    schools = schools,
+                    guardians = guardians,
+                    currentMonthLedger = currentMonthLedger,
+                    onOpenStudentDetail = { id -> overlay = OverlayRoute.StudentDetail(id) },
+                    onOpenAttendance = {
+                        overlay = OverlayRoute.None
+                        currentTab = MainTab.ATTENDANCE
+                    },
+                    onOpenFees = {
+                        overlay = OverlayRoute.None
+                        currentTab = MainTab.FEES
+                    },
+                    onOpenRouteMap = {
+                        if (entitlements.allowRouteMap) overlay = OverlayRoute.RouteMap
+                        else {
+                            vm.toast("Upgrade plan to unlock Live Route Map")
+                            overlay = OverlayRoute.Subscription
+                        }
+                    },
                     onBack = { overlay = OverlayRoute.None }
                 )
                 is OverlayRoute.StudentDetail -> StudentDetailScreen(
@@ -702,6 +729,7 @@ private fun SchoolAutoShell(
                             students = students,
                             guardians = guardians,
                             expenses = expenses,
+                            allPayments = allPayments,
                             todayAttendance = todayAttendance,
                             currentMonthLedger = currentMonthLedger,
                             stopCoords = prefs.stopCoords,
@@ -711,7 +739,7 @@ private fun SchoolAutoShell(
                             onSaveProfile = { n, p, v, u -> vm.saveDriverProfile(n, p, v, u, silent = false) },
                             onOpenTrip = { trip ->
                                 vm.selectTrip(trip)
-                                overlay = OverlayRoute.Attendance
+                                currentTab = MainTab.ATTENDANCE
                             },
                             onOpenFees = { currentTab = MainTab.FEES },
                             onOpenReminders = { overlay = OverlayRoute.Reminders },
@@ -730,6 +758,7 @@ private fun SchoolAutoShell(
                                     overlay = OverlayRoute.Subscription
                                 }
                             },
+                            onOpenSearch = { overlay = OverlayRoute.Search },
                             onAddStudent = {
                                 openAddStudentSignal = true
                                 currentTab = MainTab.STUDENTS
@@ -744,6 +773,31 @@ private fun SchoolAutoShell(
                             activePlanName = entitlements.planName,
                             announcementText = if (planConfig.announcementActive) planConfig.announcementText else "",
                             hasPendingSubscriptionPayment = hasPendingSubPayment
+                        )
+                        MainTab.ATTENDANCE -> AttendanceScreen(
+                            students = students,
+                            schools = schools,
+                            attendance = attendance,
+                            holidays = holidays,
+                            selectedDate = selectedDate,
+                            selectedTrip = selectedTrip,
+                            lastUndo = lastUndo,
+                            subscriptionEval = subEval,
+                            onSelectDate = vm::selectDate,
+                            onSelectTrip = vm::selectTrip,
+                            onMark = vm::markAttendance,
+                            onMarkAllPresent = vm::markAllPresent,
+                            onUndo = vm::undoLastAttendance,
+                            onAddHoliday = vm::addHoliday,
+                            onRemoveHoliday = vm::removeHoliday,
+                            onOpenStudentDetail = { id -> overlay = OverlayRoute.StudentDetail(id) },
+                            onAddStudent = {
+                                openAddStudentSignal = true
+                                currentTab = MainTab.STUDENTS
+                            },
+                            onOpenSubscription = { overlay = OverlayRoute.Subscription },
+                            guardians = guardians,
+                            onDismissUndo = vm::dismissUndoAttendance
                         )
                         MainTab.FEES -> FeesScreen(
                             driver = driver,
