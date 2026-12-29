@@ -138,7 +138,8 @@ fun AttendanceScreen(
     onAddStudent: () -> Unit = {},
     onOpenSubscription: () -> Unit = {},
     guardians: List<GuardianEntity> = emptyList(),
-    onDismissUndo: () -> Unit = {}
+    onDismissUndo: () -> Unit = {},
+    onBack: (() -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -224,6 +225,7 @@ fun AttendanceScreen(
                 title = "Attendance",
                 subtitle = "${if (selectedTrip == TripType.MORNING) "Morning" else "Return"} roll call",
                 countBadge = "$markedCount/$totalCount",
+                onBack = onBack,
                 trailing = {
                     if (!isToday) {
                         Surface(
@@ -289,17 +291,18 @@ fun AttendanceScreen(
                     }
                 }
 
-                // Unified Compact Control Card (Date + Trip Toggle + Progress Bar + Mark All)
+                // Unified Modern Control Card (Date + Trip Toggle + Progress Bar + Mark All)
                 item {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, c.cardBorder),
+                        shadowElevation = if (c.isDark) 0.dp else 2.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             // Row 1: Compact Date Stepper
                             Row(
@@ -340,13 +343,13 @@ fun AttendanceScreen(
                                 }
                             }
 
-                            // Row 2: Compact Morning / Return Sliding Toggle
+                            // Row 2: Pill Morning / Return Sliding Toggle
                             BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
                                     .padding(3.dp)
                             ) {
                                 val half = maxWidth / 2
@@ -363,7 +366,7 @@ fun AttendanceScreen(
                                         .offset(x = slideOffset)
                                         .width(half)
                                         .fillMaxHeight()
-                                        .clip(RoundedCornerShape(11.dp))
+                                        .clip(RoundedCornerShape(999.dp))
                                         .background(c.accent)
                                 )
                                 Row(modifier = Modifier.fillMaxSize()) {
@@ -371,14 +374,20 @@ fun AttendanceScreen(
                                         label = "Morning",
                                         icon = Icons.Rounded.WbSunny,
                                         selected = selectedTrip == TripType.MORNING,
-                                        onClick = { onSelectTrip(TripType.MORNING) },
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectTrip(TripType.MORNING)
+                                        },
                                         modifier = Modifier.weight(1f).testTag("trip_tab_morning")
                                     )
                                     CompactTripTab(
                                         label = "Return",
                                         icon = Icons.Rounded.NightsStay,
                                         selected = selectedTrip == TripType.RETURN,
-                                        onClick = { onSelectTrip(TripType.RETURN) },
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectTrip(TripType.RETURN)
+                                        },
                                         modifier = Modifier.weight(1f).testTag("trip_tab_return")
                                     )
                                 }
@@ -436,7 +445,7 @@ fun AttendanceScreen(
                                             },
                                             enabled = !allPresent,
                                             shape = RoundedCornerShape(12.dp),
-                                            color = if (allPresent) c.greenBg else c.green,
+                                            color = if (allPresent) c.greenBg else c.action,
                                             modifier = Modifier
                                                 .height(48.dp)
                                                 .testTag("attendance_mark_all_present")
@@ -449,13 +458,13 @@ fun AttendanceScreen(
                                                 Icon(
                                                     imageVector = if (allPresent) Icons.Rounded.CheckCircle else Icons.Rounded.DoneAll,
                                                     contentDescription = null,
-                                                    tint = if (allPresent) c.green else Color.White,
+                                                    tint = if (allPresent) c.green else c.onAction,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
-                                                    text = if (allPresent) "Done" else "All Present",
-                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                                    color = if (allPresent) c.green else Color.White,
+                                                    text = if (allPresent) "Done" else "Mark all present",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (allPresent) c.green else c.onAction,
                                                     maxLines = 1
                                                 )
                                             }
@@ -578,7 +587,7 @@ fun AttendanceScreen(
                                 }
                             },
                             singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(8.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                                 focusedContainerColor = MaterialTheme.colorScheme.surface,

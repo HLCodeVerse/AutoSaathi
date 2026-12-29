@@ -67,7 +67,8 @@ data class RemoteStudent(
     @SerialName("updated_at") val updatedAt: Long = 0L,
     @SerialName("deleted_at") val deletedAt: Long? = null,
     val version: Int = 1,
-    @SerialName("sync_cursor") val syncCursor: Long? = null
+    @SerialName("sync_cursor") val syncCursor: Long? = null,
+    @SerialName("billing_cycle") val billingCycle: String = "calendar"
 )
 
 @Serializable
@@ -130,7 +131,10 @@ data class RemoteInvoice(
     @SerialName("updated_at") val updatedAt: Long = 0L,
     @SerialName("deleted_at") val deletedAt: Long? = null,
     val version: Int = 1,
-    @SerialName("sync_cursor") val syncCursor: Long? = null
+    @SerialName("sync_cursor") val syncCursor: Long? = null,
+    @SerialName("period_start") val periodStart: String? = null,
+    @SerialName("period_end") val periodEnd: String? = null,
+    @SerialName("due_date") val dueDate: String? = null
 )
 
 @Serializable
@@ -337,8 +341,8 @@ fun RemoteDriver.toEntity() = DriverEntity(id, name, phone, vehicleNo, upiId, la
 fun SchoolEntity.toRemote() = RemoteSchool(id, driverId, name, address, createdAt, updatedAt, deletedAt, version)
 fun RemoteSchool.toEntity() = SchoolEntity(id, driverId, name, address, createdAt, updatedAt, deletedAt, version)
 
-fun StudentEntity.toRemote() = RemoteStudent(id, driverId, name, studentClass, schoolId, photoPath, pickupPoint, dropPoint, routeOrder, monthlyFeePaise, dueDay, joinDate, leaveDate, active, notes, createdAt, updatedAt, deletedAt, version)
-fun RemoteStudent.toEntity() = StudentEntity(id, driverId, name, studentClass, schoolId, photoPath, pickupPoint, dropPoint, routeOrder, monthlyFeePaise, dueDay, joinDate, leaveDate, active, notes, createdAt, updatedAt, deletedAt, version)
+fun StudentEntity.toRemote() = RemoteStudent(id, driverId, name, studentClass, schoolId, photoPath, pickupPoint, dropPoint, routeOrder, monthlyFeePaise, dueDay, joinDate, leaveDate, active, notes, createdAt, updatedAt, deletedAt, version, null, billingCycle)
+fun RemoteStudent.toEntity() = StudentEntity(id, driverId, name, studentClass, schoolId, photoPath, pickupPoint, dropPoint, routeOrder, monthlyFeePaise, dueDay, joinDate, leaveDate, active, notes, createdAt, updatedAt, deletedAt, version, billingCycle.ifBlank { "calendar" })
 
 fun GuardianEntity.toRemote() = RemoteGuardian(id, driverId, studentId, name, relation, phone, whatsappNumber, isPrimary, createdAt, updatedAt, deletedAt, version)
 fun RemoteGuardian.toEntity() = GuardianEntity(id, driverId, studentId, name, relation, phone, whatsappNumber, isPrimary, createdAt, updatedAt, deletedAt, version)
@@ -349,8 +353,8 @@ fun RemoteAttendance.toEntity() = AttendanceEntity(id, driverId, studentId, date
 fun HolidayEntity.toRemote() = RemoteHoliday(id, driverId, date, reason, schoolId, createdAt, updatedAt, deletedAt, version)
 fun RemoteHoliday.toEntity() = HolidayEntity(id, driverId, date, reason, schoolId, createdAt, updatedAt, deletedAt, version)
 
-fun FeeInvoiceEntity.toRemote() = RemoteInvoice(id, driverId, studentId, month, amountPaise, discountPaise, note, createdAt, updatedAt, deletedAt, version)
-fun RemoteInvoice.toEntity() = FeeInvoiceEntity(id, driverId, studentId, month, amountPaise, discountPaise, note, createdAt, updatedAt, deletedAt, version)
+fun FeeInvoiceEntity.toRemote() = RemoteInvoice(id, driverId, studentId, month, amountPaise, discountPaise, note, createdAt, updatedAt, deletedAt, version, null, periodStart, periodEnd, dueDate)
+fun RemoteInvoice.toEntity() = FeeInvoiceEntity(id, driverId, studentId, month, amountPaise, discountPaise, note, createdAt, updatedAt, deletedAt, version, periodStart, periodEnd, dueDate)
 
 fun PaymentEntity.toRemote() = RemotePayment(id, driverId, invoiceId, amountPaise, mode, paidOn, receiptNo, note, createdAt, updatedAt, deletedAt, version)
 fun RemotePayment.toEntity() = PaymentEntity(id, driverId, invoiceId, amountPaise, mode, paidOn, receiptNo, note, createdAt, updatedAt, deletedAt, version)

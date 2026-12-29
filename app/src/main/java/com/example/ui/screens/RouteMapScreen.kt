@@ -465,13 +465,23 @@ fun RouteMapScreen(
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
+                    Surface(
                         onClick = onBack,
+                        shape = CircleShape,
+                        color = c.obsidian,
                         modifier = Modifier
+                            .padding(start = 2.dp)
                             .size(48.dp)
                             .testTag("route_back_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.backStep)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = s.backStep,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     OutlinedTextField(
                         value = searchQuery,

@@ -39,22 +39,34 @@ class BillingAndPlanGateTest {
         )
         assertEquals(LocalDate.of(2026, 12, 15), decCycle.startDate)
         assertEquals(LocalDate.of(2027, 1, 14), decCycle.endDate)
+        assertEquals(LocalDate.of(2026, 12, 15), decCycle.dueDate)
         assertEquals(15, decCycle.dueDay)
         assertEquals("15 Dec – 14 Jan", decCycle.label)
 
-        // Anchor clamped safely to 28 so Feb rollover never overflows
+        // Join day 31 uses each month's actual length (clamped to Feb 28 in non-leap year 2027)
         val janLateJoin = InvoiceEngine.computeBillingCycle(
             monthIso = "2027-01",
             joinDateIso = "2026-01-31",
             mode = BillingCycleMode.REGISTRATION_DATE
         )
-        assertEquals(LocalDate.of(2027, 1, 28), janLateJoin.startDate)
+        assertEquals(LocalDate.of(2027, 1, 31), janLateJoin.startDate)
         assertEquals(LocalDate.of(2027, 2, 27), janLateJoin.endDate)
-        assertEquals(28, janLateJoin.dueDay)
+        assertEquals(LocalDate.of(2027, 1, 31), janLateJoin.dueDate)
+        assertEquals(31, janLateJoin.dueDay)
+
+        val febLateJoin = InvoiceEngine.computeBillingCycle(
+            monthIso = "2027-02",
+            joinDateIso = "2026-01-31",
+            mode = BillingCycleMode.REGISTRATION_DATE
+        )
+        assertEquals(LocalDate.of(2027, 2, 28), febLateJoin.startDate)
+        assertEquals(LocalDate.of(2027, 3, 30), febLateJoin.endDate)
+        assertEquals(LocalDate.of(2027, 2, 28), febLateJoin.dueDate)
+        assertEquals(28, febLateJoin.dueDay)
     }
 
     @Test
-    fun dueAmountForRegistrationDateBillsFullCycleUnlessLeftMidCycle() {
+    fun dueAmountForRegistrationDateBillsFullCycleForStartedPeriods() {
         val full = InvoiceEngine.computeDueAmountForModePaise(
             monthlyFeePaise = 100_000L,
             monthIso = "2026-12",
@@ -64,20 +76,30 @@ class BillingAndPlanGateTest {
         )
         assertEquals(100_000L, full)
 
-        // Active for first 10 days of a 31-day cycle (15 Dec -> 24 Dec)
-        val leftEarly = InvoiceEngine.computeDueAmountForModePaise(
+        // Leaving during a started cycle still bills the full cycle (no per-day proration)
+        val leftMidCycle = InvoiceEngine.computeDueAmountForModePaise(
             monthlyFeePaise = 93_000L,
             monthIso = "2026-12",
             joinDateIso = "2026-12-15",
             leaveDateIso = "2026-12-24",
             mode = BillingCycleMode.REGISTRATION_DATE
         )
-        assertEquals(30_000L, leftEarly)
+        assertEquals(93_000L, leftMidCycle)
+
+        // Leaving before the cycle starts produces 0 (no future invoices)
+        val leftBeforeCycle = InvoiceEngine.computeDueAmountForModePaise(
+            monthlyFeePaise = 93_000L,
+            monthIso = "2027-01",
+            joinDateIso = "2026-12-15",
+            leaveDateIso = "2026-12-24",
+            mode = BillingCycleMode.REGISTRATION_DATE
+        )
+        assertEquals(0L, leftBeforeCycle)
     }
 
     @Test
-    fun calendarMonthMidMonthJoinBillsFullMonthlyFeeUnlessStudentLeaves() {
-        // Student joining on Dec 26 with ₹500/month must be billed ₹500 (50000 paise), NOT ₹97
+    fun calendarMonthAlwaysBillsFullFeeForStartedMonth() {
+        // Student joining on Dec 26 with ₹500/month must be billed ₹500 (50000 paise)
         val decJoin = InvoiceEngine.computeDueAmountForModePaise(
             monthlyFeePaise = 50_000L,
             monthIso = "2026-12",
@@ -87,15 +109,35 @@ class BillingAndPlanGateTest {
         )
         assertEquals(50_000L, decJoin)
 
-        // Pro-rates only when student explicitly leaves before month end
-        val decLeaveEarly = InvoiceEngine.computeDueAmountForModePaise(
+        // Leaving during December still bills full monthly fee (no proration)
+        val decLeaveMidMonth = InvoiceEngine.computeDueAmountForModePaise(
             monthlyFeePaise = 93_000L,
             monthIso = "2026-12",
             joinDateIso = "2026-12-01",
             leaveDateIso = "2026-12-10",
             mode = BillingCycleMode.CALENDAR_MONTH
         )
-        assertEquals(30_000L, decLeaveEarly)
+        assertEquals(93_000L, decLeaveMidMonth)
+
+        // Leaving before January produces 0
+        val janAfterLeave = InvoiceEngine.computeDueAmountForModePaise(
+            monthlyFeePaise = 93_000L,
+            monthIso = "2027-01",
+            joinDateIso = "2026-12-01",
+            leaveDateIso = "2026-12-10",
+            mode = BillingCycleMode.CALENDAR_MONTH
+        )
+        assertEquals(0L, janAfterLeave)
+    }
+
+    @Test
+    fun overdueCheckUsesDueDateAndPositiveBalance() {
+        val today = LocalDate.of(2026, 12, 10)
+        assertTrue(InvoiceEngine.isInvoiceOverdue(totalDuePaise = 50_000L, dueDateIso = "2026-12-05", today = today))
+        assertFalse(InvoiceEngine.isInvoiceOverdue(totalDuePaise = 50_000L, dueDateIso = "2026-12-10", today = today))
+        assertFalse(InvoiceEngine.isInvoiceOverdue(totalDuePaise = 50_000L, dueDateIso = "2026-12-15", today = today))
+        assertFalse(InvoiceEngine.isInvoiceOverdue(totalDuePaise = 0L, dueDateIso = "2026-12-05", today = today))
+        assertFalse(InvoiceEngine.isInvoiceOverdue(totalDuePaise = 50_000L, dueDateIso = null, today = today))
     }
 
     @Test

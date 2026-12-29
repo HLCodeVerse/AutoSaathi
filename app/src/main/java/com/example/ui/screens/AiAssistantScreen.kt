@@ -88,8 +88,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -141,6 +144,7 @@ fun AiAssistantScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val lang = LocalAppLanguage.current
     val c = LocalSchoolAutoColors.current
 
@@ -277,37 +281,55 @@ fun AiAssistantScreen(
                 .imePadding()
                 .navigationBarsPadding()
         ) {
-            // Top App Bar
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = if (c.isDark) 0.dp else 1.dp
+            // Top App Bar with warm ambient glow
+            val headerBrush = if (c.isDark) {
+                Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background))
+            } else {
+                Brush.verticalGradient(listOf(c.warmGlow.copy(alpha = 0.72f), MaterialTheme.colorScheme.background))
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(headerBrush)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    IconButton(
-                        onClick = { if (showHistory) showHistory = false else onBack() },
+                    Surface(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (showHistory) showHistory = false else onBack()
+                        },
+                        shape = CircleShape,
+                        color = c.obsidian,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("ai_screen_back")
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(c.accent),
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Brush.linearGradient(listOf(c.emberBright, c.emberDeep))),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = c.onAccent, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(2.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (showHistory) "Chat History" else "AutoSaathi AI",
@@ -410,7 +432,7 @@ fun AiAssistantScreen(
                                 placeholder = { Text("Search saved chats…") },
                                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                                 singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.weight(1f)
                             )
                             if (sessions.isNotEmpty()) {
@@ -923,6 +945,7 @@ fun AiAssistantScreen(
                                 ) {
                                     Surface(
                                         onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             if (isListening) {
                                                 runCatching { speechRecognizer?.stopListening() }
                                                 isListening = false
@@ -961,6 +984,7 @@ fun AiAssistantScreen(
                                         onClick = {
                                             val q = promptText.trim()
                                             if (q.isNotEmpty()) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onSendPrompt(q, selectedContext)
                                                 promptText = ""
                                             }

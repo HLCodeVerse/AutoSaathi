@@ -9,6 +9,7 @@ data class BillingCycleInfo(
     val mode: BillingCycleMode,
     val startDate: LocalDate,
     val endDate: LocalDate,
+    val dueDate: LocalDate,
     val dueDay: Int,
     val label: String
 )
@@ -19,8 +20,9 @@ object InvoiceEngine {
 
     /**
      * Resolves the exact billing window for a student and target month:
-     * - [BillingCycleMode.CALENDAR_MONTH]: 1st of month to last day of month.
-     * - [BillingCycleMode.REGISTRATION_DATE]: anniversary day of [joinDateIso] to day before next month's anniversary.
+     * - [BillingCycleMode.CALENDAR_MONTH]: 1st to month-end (28/29/30/31); due on `due_day` clamped to month length.
+     * - [BillingCycleMode.REGISTRATION_DATE]: anchor day from [joinDateIso] (for 29–31, uses the month's last day when shorter)
+     *   through the day before next month's anchor; due on `period_start`.
      */
     fun computeBillingCycle(
         monthIso: String,
@@ -34,17 +36,19 @@ object InvoiceEngine {
 
         if (mode == BillingCycleMode.CALENDAR_MONTH) {
             val dueDay = fallbackDueDay.coerceIn(1, ym.lengthOfMonth())
+            val dueDate = ym.atDay(dueDay)
             return BillingCycleInfo(
                 mode = mode,
                 startDate = monthStart,
                 endDate = monthEnd,
+                dueDate = dueDate,
                 dueDay = dueDay,
                 label = "${monthStart.format(shortDateFmt)} – ${monthEnd.format(shortDateFmt)}"
             )
         }
 
         val joinDate = runCatching { LocalDate.parse(joinDateIso) }.getOrNull() ?: monthStart
-        val anchorDay = joinDate.dayOfMonth.coerceIn(1, 28)
+        val anchorDay = joinDate.dayOfMonth.coerceIn(1, 31)
         val start = ym.atDay(anchorDay.coerceAtMost(ym.lengthOfMonth()))
         val nextYm = ym.plusMonths(1)
         val nextAnchor = nextYm.atDay(anchorDay.coerceAtMost(nextYm.lengthOfMonth()))
@@ -53,16 +57,16 @@ object InvoiceEngine {
             mode = mode,
             startDate = start,
             endDate = end,
-            dueDay = anchorDay,
+            dueDate = start,
+            dueDay = start.dayOfMonth,
             label = "${start.format(shortDateFmt)} – ${end.format(shortDateFmt)}"
         )
     }
 
     /**
-     * Computes the billable fee amount for a student according to their billing mode:
-     * - Both modes bill the full [monthlyFeePaise] when a student joins/is added during the month,
-     *   preventing unexpected partial dues (e.g. ₹97 instead of ₹500).
-     * - Pro-rates only when the student explicitly has a [leaveDateIso] before the cycle/month ends.
+     * Strict full-period billing rules (no per-day calculation; attendance never affects fee):
+     * - Calendar or Registration date cycle bills the full [monthlyFeePaise] for every started period.
+     * - Student leaving during a started cycle still owes that cycle in full; no later invoices are generated.
      */
     fun computeDueAmountForModePaise(
         monthlyFeePaise: Long,
@@ -78,25 +82,23 @@ object InvoiceEngine {
         val cycle = computeBillingCycle(monthIso, joinDateIso, mode)
         val joinDate = runCatching { LocalDate.parse(joinDateIso) }.getOrNull() ?: cycle.startDate
         if (leaveDate != null && leaveDate.isBefore(cycle.startDate)) return 0L
-        if (mode == BillingCycleMode.CALENDAR_MONTH) {
-            val ym = runCatching { YearMonth.parse(monthIso, monthFmt) }.getOrNull() ?: return monthlyFeePaise
-            if (joinDate.isAfter(ym.atEndOfMonth())) return 0L
-            if (leaveDate != null && leaveDate.isBefore(ym.atEndOfMonth())) {
-                val effectiveStart = if (joinDate.isAfter(ym.atDay(1))) joinDate else ym.atDay(1)
-                val activeDays = (leaveDate.toEpochDay() - effectiveStart.toEpochDay() + 1).coerceAtLeast(0)
-                val rawPaise = (monthlyFeePaise.toDouble() * activeDays / ym.lengthOfMonth().toDouble()).roundToLong()
-                return ((rawPaise + 50L) / 100L) * 100L
-            }
-            return monthlyFeePaise
-        }
         if (joinDate.isAfter(cycle.endDate)) return 0L
-        if (leaveDate != null && leaveDate.isBefore(cycle.endDate)) {
-            val totalDays = (cycle.endDate.toEpochDay() - cycle.startDate.toEpochDay() + 1).coerceAtLeast(1)
-            val activeDays = (leaveDate.toEpochDay() - cycle.startDate.toEpochDay() + 1).coerceAtLeast(0)
-            val rawPaise = (monthlyFeePaise.toDouble() * activeDays / totalDays.toDouble()).roundToLong()
-            return ((rawPaise + 50L) / 100L) * 100L
-        }
         return monthlyFeePaise
+    }
+
+    /**
+     * Resolves whether an invoice with given dueDate and balance is overdue as of [today].
+     */
+    fun isInvoiceOverdue(
+        totalDuePaise: Long,
+        dueDateIso: String?,
+        today: LocalDate = LocalDate.now()
+    ): Boolean {
+        if (totalDuePaise <= 0L) return false
+        val dueDate = dueDateIso?.takeIf { it.isNotBlank() }?.let {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        } ?: return false
+        return today.isAfter(dueDate)
     }
 
     /**

@@ -163,7 +163,8 @@ class SchoolAutoRepository(
         guardianName: String,
         guardianRelation: String,
         guardianPhone: String,
-        guardianWhatsapp: String
+        guardianWhatsapp: String,
+        billingCycle: BillingCycleMode = BillingCycleMode.CALENDAR_MONTH
     ): StudentEntity {
         val now = MoneyAndDates.nowMs()
         val studentId = existingStudent?.id ?: MoneyAndDates.newId()
@@ -186,7 +187,8 @@ class SchoolAutoRepository(
             createdAt = existingStudent?.createdAt ?: now,
             updatedAt = now,
             deletedAt = null,
-            version = existingStudent?.version ?: 1
+            version = existingStudent?.version ?: 1,
+            billingCycle = billingCycle.code
         )
         val studentOutbox = SyncOutboxEntity(
             entityType = "students",
@@ -445,11 +447,8 @@ class SchoolAutoRepository(
                 leaveDateIso = s.leaveDate,
                 mode = mode
             )
-            val note = when {
-                mode == BillingCycleMode.REGISTRATION_DATE -> "Cycle ${cycle.label}"
-                amount != s.monthlyFeePaise -> "Pro-rata"
-                else -> ""
-            }
+            if (amount <= 0L) return@forEach
+            val note = if (mode == BillingCycleMode.REGISTRATION_DATE) "Cycle ${cycle.label}" else ""
             val invoice = FeeInvoiceEntity(
                 id = MoneyAndDates.newId(),
                 driverId = driverId,
@@ -461,7 +460,10 @@ class SchoolAutoRepository(
                 createdAt = now,
                 updatedAt = now,
                 deletedAt = null,
-                version = 1
+                version = 1,
+                periodStart = cycle.startDate.toString(),
+                periodEnd = cycle.endDate.toString(),
+                dueDate = cycle.dueDate.toString()
             )
             newInvoices.add(invoice)
             newOutboxes.add(
@@ -738,7 +740,7 @@ class SchoolAutoRepository(
                 BackupSchool(it.id, it.driverId, it.name, it.address, it.createdAt, it.updatedAt, it.deletedAt, it.version)
             },
             students = dao.getAllStudentsIncludingDeleted(driverId).map {
-                BackupStudent(it.id, it.driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version)
+                BackupStudent(it.id, it.driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.billingCycle)
             },
             guardians = dao.getAllGuardiansIncludingDeleted(driverId).map {
                 BackupGuardian(it.id, it.driverId, it.studentId, it.name, it.relation, it.phone, it.whatsappNumber, it.isPrimary, it.createdAt, it.updatedAt, it.deletedAt, it.version)
@@ -750,7 +752,7 @@ class SchoolAutoRepository(
                 BackupHoliday(it.id, it.driverId, it.date, it.reason, it.schoolId, it.createdAt, it.updatedAt, it.deletedAt, it.version)
             },
             invoices = dao.getAllInvoicesIncludingDeleted(driverId).map {
-                BackupInvoice(it.id, it.driverId, it.studentId, it.month, it.amountPaise, it.discountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version)
+                BackupInvoice(it.id, it.driverId, it.studentId, it.month, it.amountPaise, it.discountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.periodStart, it.periodEnd, it.dueDate)
             },
             payments = dao.getAllPaymentsIncludingDeleted(driverId).map {
                 BackupPayment(it.id, it.driverId, it.invoiceId, it.amountPaise, it.mode, it.paidOn, it.receiptNo, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version)
@@ -780,18 +782,18 @@ class SchoolAutoRepository(
             language = AppLanguage.fromCode(payload.language)
         )
         dao.upsertSchools(payload.schools.map { SchoolEntity(it.id, driverId, it.name, it.address, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertStudents(payload.students.map { StudentEntity(it.id, driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
+        dao.upsertStudents(payload.students.map { StudentEntity(it.id, driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.billingCycle.ifBlank { "calendar" }) })
         dao.upsertGuardians(payload.guardians.map { GuardianEntity(it.id, driverId, it.studentId, it.name, it.relation, it.phone, it.whatsappNumber, it.isPrimary, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
         dao.upsertAttendanceList(payload.attendance.map { AttendanceEntity(it.id, driverId, it.studentId, it.date, it.trip, it.status, it.markedAt, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
         dao.upsertHolidays(payload.holidays.map { HolidayEntity(it.id, driverId, it.date, it.reason, it.schoolId, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
-        dao.upsertInvoices(payload.invoices.map { FeeInvoiceEntity(it.id, driverId, it.studentId, it.month, it.amountPaise, it.discountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
+        dao.upsertInvoices(payload.invoices.map { FeeInvoiceEntity(it.id, driverId, it.studentId, it.month, it.amountPaise, it.discountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.periodStart, it.periodEnd, it.dueDate) })
         dao.upsertPayments(payload.payments.map { PaymentEntity(it.id, driverId, it.invoiceId, it.amountPaise, it.mode, it.paidOn, it.receiptNo, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
         dao.upsertExpenses(payload.expenses.map { ExpenseEntity(it.id, driverId, it.date, it.category, it.amountPaise, it.note, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
         dao.upsertMessageLogs(payload.messageLogs.map { MessageLogEntity(it.id, driverId, it.studentId, it.type, it.channel, it.text, it.openedAt, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
         dao.upsertTemplates(payload.templates.map { MessageTemplateEntity(it.id, driverId, it.type, it.language, it.body, it.createdAt, it.updatedAt, it.deletedAt, it.version) })
         // Enqueue restored rows so cloud gets them on next sync
         payload.students.forEach {
-            dao.enqueueOutbox(SyncOutboxEntity(entityType = "students", entityId = it.id, operation = "upsert", payloadJson = json.encodeToString(StudentEntity(it.id, driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version).toRemote()), expectedVersion = 0, createdAtMs = now))
+            dao.enqueueOutbox(SyncOutboxEntity(entityType = "students", entityId = it.id, operation = "upsert", payloadJson = json.encodeToString(StudentEntity(it.id, driverId, it.name, it.studentClass, it.schoolId, it.photoPath, it.pickupPoint, it.dropPoint, it.routeOrder, it.monthlyFeePaise, it.dueDay, it.joinDate, it.leaveDate, it.active, it.notes, it.createdAt, it.updatedAt, it.deletedAt, it.version, it.billingCycle.ifBlank { "calendar" }).toRemote()), expectedVersion = 0, createdAtMs = now))
         }
         payload.schools.size + payload.students.size + payload.invoices.size + payload.payments.size
     }

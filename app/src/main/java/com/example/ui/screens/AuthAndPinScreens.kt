@@ -69,6 +69,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -184,9 +185,9 @@ fun AuthScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0A0F1D),
-                        Color(0xFF111A2E),
-                        Color(0xFF0E1525)
+                        Color(0xFF0E0E0D),
+                        Color(0xFF171715),
+                        Color(0xFF121210)
                     )
                 )
             )
@@ -242,6 +243,53 @@ fun AuthScreen(
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Compact Odia / Hindi / English Language Switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        AppLanguage.entries.forEach { langOption ->
+                            val isSel = langOption == selectedLanguage
+                            Surface(
+                                onClick = { onSelectLanguage(langOption) },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isSel) c.action else Color.Transparent,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(36.dp)
+                                    .testTag("auth_lang_${langOption.code}")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = langOption.nativeName,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (isSel) c.onAction else Color.White,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Hero Brand Zone
             AnimatedVisibility(
                 visible = entered,
@@ -322,7 +370,7 @@ fun AuthScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
-                    shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     color = sheetBg,
                     shadowElevation = 24.dp,
                     tonalElevation = 1.dp,

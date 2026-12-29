@@ -73,16 +73,22 @@ import com.example.data.local.StopCoord
 import com.example.data.local.StudentEntity
 import com.example.domain.BillingCycleMode
 import com.example.domain.IntentHelpers
+import com.example.domain.InvoiceLedgerRow
 import com.example.domain.MoneyAndDates
 import com.example.domain.SubscriptionEvaluation
 import com.example.ui.components.AnimatedAutoEmptyState
+import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.PastelKpiCard
-import com.example.ui.components.StaggeredReveal
+import com.example.ui.components.StatusPill
 import com.example.ui.components.SubscriptionReadOnlyBanner
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalStrings
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.ui.text.style.TextAlign
 import java.io.File
+
+private enum class StudentFeeFilter { ALL, DUE, PAID, ON_HOLD }
 
 @Composable
 fun StudentsScreen(
@@ -109,7 +115,8 @@ fun StudentsScreen(
     stopCoords: Map<String, StopCoord> = emptyMap(),
     defaultBillingMode: BillingCycleMode = BillingCycleMode.CALENDAR_MONTH,
     onAddCustomClass: (String) -> Unit = {},
-    onAddCustomLocation: (String) -> Unit = {}
+    onAddCustomLocation: (String) -> Unit = {},
+    currentMonthLedger: List<InvoiceLedgerRow> = emptyList()
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -117,7 +124,7 @@ fun StudentsScreen(
     val haptics = LocalHapticFeedback.current
 
     var query by remember { mutableStateOf("") }
-    var showActiveOnly by remember { mutableStateOf(true) }
+    var feeFilter by remember { mutableStateOf(StudentFeeFilter.ALL) }
     var showAddDialog by remember(openAddSignal) { mutableStateOf(openAddSignal) }
     var draggedId by remember { mutableStateOf<String?>(null) }
     var dragDeltaY by remember { mutableFloatStateOf(0f) }
@@ -127,6 +134,7 @@ fun StudentsScreen(
     }
 
     val schoolMap = remember(schools) { schools.associateBy { it.id } }
+    val ledgerByStudent = remember(currentMonthLedger) { currentMonthLedger.associateBy { it.studentId } }
     val guardianByStudent = remember(guardians) {
         guardians.groupBy { it.studentId }
             .mapValues { (_, list) -> list.firstOrNull { it.isPrimary } ?: list.firstOrNull() }
@@ -135,17 +143,27 @@ fun StudentsScreen(
     val totalStudents = students.size
     val activeCount = remember(students) { students.count { it.active } }
     val inactiveCount = totalStudents - activeCount
-    val primaryClassCount = remember(students) {
+    val dueCount = remember(students, ledgerByStudent) {
+        students.count { st -> st.active && (ledgerByStudent[st.id]?.totalDuePaise ?: 0L) > 0L }
+    }
+    val paidCount = remember(students, ledgerByStudent) {
         students.count { st ->
-            val cls = st.studentClass.lowercase()
-            cls.contains("nursery") || cls.contains("kg") ||
-                (1..5).any { cls.contains(it.toString()) && !cls.contains("1$it") }
+            val row = ledgerByStudent[st.id]
+            st.active && row != null && row.totalDuePaise <= 0L
         }
     }
 
-    val filtered = remember(students, query, showActiveOnly, schoolMap) {
+    val showActiveOnly = feeFilter != StudentFeeFilter.ON_HOLD
+    val filtered = remember(students, query, feeFilter, schoolMap, ledgerByStudent) {
         students.filter { st ->
-            (if (showActiveOnly) st.active else !st.active) &&
+            val row = ledgerByStudent[st.id]
+            val matchesFilter = when (feeFilter) {
+                StudentFeeFilter.ALL -> st.active
+                StudentFeeFilter.DUE -> st.active && (row?.totalDuePaise ?: 0L) > 0L
+                StudentFeeFilter.PAID -> st.active && row != null && row.totalDuePaise <= 0L
+                StudentFeeFilter.ON_HOLD -> !st.active
+            }
+            matchesFilter &&
                 (query.isBlank() ||
                     st.name.contains(query, ignoreCase = true) ||
                     st.studentClass.contains(query, ignoreCase = true) ||
@@ -230,97 +248,79 @@ fun StudentsScreen(
                 ) {
                     SubscriptionReadOnlyBanner(eval = subscriptionEval, onOpenSubscription = onOpenSubscription)
 
-                    // 2. Search Bar + Green "+ Add Student" Pill Button
+                    // 2. Pill Search Bar (matching Reference Image 1)
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = {
+                            Text(
+                                text = "Search name, class, school…",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedBorderColor = c.cardBorder
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("students_search_input")
+                    )
+
+                    // 3. All / Due / Paid / On Hold Filter Chips (48dp touch target)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = {
-                                Text(
-                                    text = "Search name, class, school...",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(18.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedBorderColor = c.cardBorder
-                            ),
-                            modifier = Modifier.weight(1f)
+                        val chips = listOf(
+                            Triple(StudentFeeFilter.ALL, "All ($activeCount)", c.accent),
+                            Triple(StudentFeeFilter.DUE, "Due ($dueCount)", c.red),
+                            Triple(StudentFeeFilter.PAID, "Paid ($paidCount)", c.green),
+                            Triple(StudentFeeFilter.ON_HOLD, "Hold ($inactiveCount)", c.amber)
                         )
-                        if (!subscriptionEval.isReadOnly) {
+                        chips.forEach { (filter, label, tint) ->
+                            val selected = feeFilter == filter
                             Surface(
-                                onClick = { showAddDialog = true },
-                                shape = RoundedCornerShape(18.dp),
-                                color = c.green,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    feeFilter = filter
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) tint.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (selected) tint else c.cardBorder),
+                                shadowElevation = if (selected || c.isDark) 0.dp else 1.dp,
                                 modifier = Modifier
-                                    .height(54.dp)
-                                    .testTag("add_student_button")
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("students_filter_${filter.name.lowercase()}")
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                                     Text(
-                                        text = "Add",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color.White,
-                                        maxLines = 1
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
                     }
 
-                    // 3. 4-Column Soft Pastel KPI Row matching Students mockup
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PastelKpiCard(
-                            value = totalStudents.toString(),
-                            label = "Total",
-                            icon = Icons.Rounded.Group,
-                            tint = c.blue,
-                            background = c.blueBg,
-                            onClick = { showActiveOnly = true },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PastelKpiCard(
-                            value = activeCount.toString(),
-                            label = "Active",
-                            icon = Icons.Rounded.CheckCircle,
-                            tint = c.green,
-                            background = c.greenBg,
-                            onClick = { showActiveOnly = true },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PastelKpiCard(
-                            value = inactiveCount.toString(),
-                            label = "On Hold",
-                            icon = Icons.Rounded.ErrorOutline,
-                            tint = c.red,
-                            background = c.redBg,
-                            onClick = { showActiveOnly = false },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PastelKpiCard(
-                            value = primaryClassCount.toString(),
-                            label = "Class 1–5",
-                            icon = Icons.Rounded.School,
-                            tint = MaterialTheme.colorScheme.primary,
-                            background = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            modifier = Modifier.weight(1f)
+                    // 4. Single Primary Action Button (Auto Yellow #FFC21A + #14201B ink, 56dp)
+                    if (!subscriptionEval.isReadOnly) {
+                        BigPrimaryButton(
+                            text = "Add student",
+                            icon = Icons.Rounded.Add,
+                            onClick = { showAddDialog = true },
+                            modifier = Modifier.testTag("add_student_button")
                         )
                     }
 
@@ -350,259 +350,216 @@ fun StudentsScreen(
                 itemsIndexed(filtered, key = { _, st -> st.id }) { idx, st ->
                     val g = guardianByStudent[st.id]
                     val schoolName = schoolMap[st.schoolId]?.name.orEmpty()
+                    val ledgerRow = ledgerByStudent[st.id]
                     val isDragging = draggedId == st.id
                     val canDrag = showActiveOnly && !subscriptionEval.isReadOnly && query.isBlank() && filtered.size > 1
                     val hasPin = stopCoords.containsKey("student:${st.id}")
                     var menuOpen by remember(st.id) { mutableStateOf(false) }
 
-                    StaggeredReveal(index = idx, baseDelayMs = 20) {
-                        Surface(
-                            onClick = { onOpenStudentDetail(st.id) },
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, c.cardBorder),
-                            shadowElevation = if (c.isDark) 0.dp else 2.dp,
+                    val duePaise = ledgerRow?.totalDuePaise ?: 0L
+                    val isOverdue = ledgerRow?.isOverdue == true && duePaise > 0L
+                    val isPaid = ledgerRow != null && duePaise <= 0L
+
+                    Surface(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenStudentDetail(st.id)
+                        },
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        shadowElevation = if (c.isDark) 0.dp else 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragDeltaY else 0f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                            }
+                            .then(
+                                if (canDrag) {
+                                    Modifier.pointerInput(st.id, filtered.size) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                draggedId = st.id
+                                                dragDeltaY = 0f
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDragEnd = {
+                                                val moveSteps = (dragDeltaY / 145f).toInt()
+                                                if (moveSteps != 0) {
+                                                    val targetIdx = (idx + moveSteps).coerceIn(0, filtered.lastIndex)
+                                                    if (targetIdx != idx) {
+                                                        swapOrder(st, filtered[targetIdx])
+                                                    }
+                                                }
+                                                draggedId = null
+                                                dragDeltaY = 0f
+                                            },
+                                            onDragCancel = {
+                                                draggedId = null
+                                                dragDeltaY = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragDeltaY += dragAmount.y
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .zIndex(if (isDragging) 1f else 0f)
-                                .graphicsLayer {
-                                    translationY = if (isDragging) dragDeltaY else 0f
-                                    scaleX = if (isDragging) 1.02f else 1f
-                                    scaleY = if (isDragging) 1.02f else 1f
-                                }
-                                .then(
-                                    if (canDrag) {
-                                        Modifier.pointerInput(st.id, filtered.size) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = {
-                                                    draggedId = st.id
-                                                    dragDeltaY = 0f
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                },
-                                                onDragEnd = {
-                                                    val moveSteps = (dragDeltaY / 145f).toInt()
-                                                    if (moveSteps != 0) {
-                                                        val targetIdx = (idx + moveSteps).coerceIn(0, filtered.lastIndex)
-                                                        if (targetIdx != idx) {
-                                                            swapOrder(st, filtered[targetIdx])
-                                                        }
-                                                    }
-                                                    draggedId = null
-                                                    dragDeltaY = 0f
-                                                },
-                                                onDragCancel = {
-                                                    draggedId = null
-                                                    dragDeltaY = 0f
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    dragDeltaY += dragAmount.y
-                                                }
-                                            )
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
+                                .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(11.dp)
-                            ) {
-                                // Rounded-square student photo/initial with active dot
-                                Box(modifier = Modifier.size(56.dp)) {
-                                    if (!st.photoPath.isNullOrBlank() && File(st.photoPath).exists()) {
-                                        AsyncImage(
-                                            model = File(st.photoPath),
-                                            contentDescription = st.name,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(16.dp))
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(MaterialTheme.colorScheme.primaryContainer),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = st.name.trim().take(1).uppercase(),
-                                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        }
-                                    }
+                            // Photo / initials avatar
+                            Box(modifier = Modifier.size(48.dp)) {
+                                if (!st.photoPath.isNullOrBlank() && File(st.photoPath).exists()) {
+                                    AsyncImage(
+                                        model = File(st.photoPath),
+                                        contentDescription = st.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                    )
+                                } else {
                                     Box(
                                         modifier = Modifier
-                                            .size(14.dp)
-                                            .align(Alignment.BottomEnd)
+                                            .fillMaxSize()
                                             .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surface)
-                                            .padding(2.dp)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape)
-                                                .background(if (st.active) c.green else c.amber)
+                                        Text(
+                                            text = st.name.trim().take(1).uppercase(),
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                     }
                                 }
-
-                                // Middle column: Name, Class pill, School, Route & Pickup
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .padding(1.5.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = st.name,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (st.active) c.greenBg else c.amberBg
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (st.active) Icons.Rounded.CheckCircle else Icons.Rounded.PauseCircle,
-                                                    contentDescription = null,
-                                                    tint = if (st.active) c.green else c.amber,
-                                                    modifier = Modifier.size(11.dp)
-                                                )
-                                                Text(
-                                                    text = if (st.active) "Active" else "Hold",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                    color = if (st.active) c.green else c.amber,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        if (st.studentClass.isNotBlank()) {
-                                            Surface(shape = RoundedCornerShape(999.dp), color = c.blueBg) {
-                                                Text(
-                                                    text = st.studentClass,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                    color = c.blue,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.DirectionsCar, null, tint = c.blue, modifier = Modifier.size(12.dp))
-                                            Text(
-                                                text = "Stop #${st.routeOrder}",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = c.blue,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        Text(
-                                            text = MoneyAndDates.formatPaise(st.monthlyFeePaise),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = c.green,
-                                            maxLines = 1
-                                        )
-                                    }
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (hasPin) Icons.Rounded.LocationOn else Icons.Rounded.School,
-                                            contentDescription = null,
-                                            tint = if (hasPin) c.green else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = listOfNotNull(
-                                                schoolName.takeIf { it.isNotBlank() },
-                                                st.pickupPoint.takeIf { it.isNotBlank() }
-                                            ).joinToString(" • ").ifBlank { "Tap to view details" },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                            .background(if (st.active) c.green else c.amber)
+                                    )
                                 }
+                            }
 
-                                // Right circular action buttons (48dp touch targets)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { onOpenStudentDetail(st.id) },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Visibility,
-                                            contentDescription = "View student",
-                                            tint = c.blue,
-                                            modifier = Modifier.size(21.dp)
-                                        )
-                                    }
-                                    Box {
-                                        IconButton(
-                                            onClick = { menuOpen = true },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.MoreVert,
-                                                contentDescription = "More actions",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(21.dp)
-                                            )
+                            // Name + School/Class/Stop
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = st.name,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (hasPin) Icons.Rounded.LocationOn else Icons.Rounded.School,
+                                        contentDescription = null,
+                                        tint = if (hasPin) c.green else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = listOfNotNull(
+                                            schoolName.takeIf { it.isNotBlank() },
+                                            st.studentClass.takeIf { it.isNotBlank() },
+                                            "Stop #${st.routeOrder}"
+                                        ).joinToString(" • "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            // Right-aligned Indian ₹ Amount + Status Pill (color + icon + text)
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = MoneyAndDates.formatPaise(if (duePaise > 0L) duePaise else st.monthlyFeePaise),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = when {
+                                        isOverdue -> c.red
+                                        duePaise > 0L -> MaterialTheme.colorScheme.onSurface
+                                        isPaid -> c.green
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    },
+                                    textAlign = TextAlign.End
+                                )
+                                when {
+                                    !st.active -> StatusPill("Hold", Icons.Rounded.PauseCircle, c.amber, c.amberBg)
+                                    isOverdue -> StatusPill("Overdue", Icons.Rounded.ErrorOutline, c.red, c.redBg)
+                                    duePaise > 0L -> StatusPill("Due", Icons.Rounded.Schedule, c.amber, c.amberBg)
+                                    isPaid -> StatusPill("Paid", Icons.Rounded.CheckCircle, c.green, c.greenBg)
+                                    else -> StatusPill("Active", Icons.Rounded.CheckCircle, c.green, c.greenBg)
+                                }
+                            }
+
+                            // Context menu (48dp touch target)
+                            Box {
+                                IconButton(
+                                    onClick = { menuOpen = true },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "More actions",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("View Profile") },
+                                        leadingIcon = { Icon(Icons.Rounded.Visibility, null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            onOpenStudentDetail(st.id)
                                         }
-                                        DropdownMenu(
-                                            expanded = menuOpen,
-                                            onDismissRequest = { menuOpen = false }
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("View Profile") },
-                                                leadingIcon = { Icon(Icons.Rounded.Visibility, null) },
-                                                onClick = {
-                                                    menuOpen = false
-                                                    onOpenStudentDetail(st.id)
-                                                }
-                                            )
-                                            if (g != null && g.phone.isNotBlank()) {
-                                                DropdownMenuItem(
-                                                    text = { Text(s.callParent) },
-                                                    leadingIcon = { Icon(Icons.Rounded.Call, null, tint = c.green) },
-                                                    onClick = {
-                                                        menuOpen = false
-                                                        IntentHelpers.openDialer(context, g.phone)
-                                                    }
-                                                )
+                                    )
+                                    if (g != null && g.phone.isNotBlank()) {
+                                        DropdownMenuItem(
+                                            text = { Text(s.callParent) },
+                                            leadingIcon = { Icon(Icons.Rounded.Call, null, tint = c.green) },
+                                            onClick = {
+                                                menuOpen = false
+                                                IntentHelpers.openDialer(context, g.phone)
                                             }
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -611,13 +568,15 @@ fun StudentsScreen(
                 }
             }
 
-            // 5. Summary Footer Strip matching Students mockup
+            // Summary Footer Strip
             item {
                 Surface(
-                    onClick = { showActiveOnly = !showActiveOnly },
-                    shape = RoundedCornerShape(16.dp),
-                    color = c.blueBg,
-                    border = BorderStroke(1.dp, c.blue.copy(alpha = 0.2f)),
+                    onClick = {
+                        feeFilter = if (feeFilter == StudentFeeFilter.ON_HOLD) StudentFeeFilter.ALL else StudentFeeFilter.ON_HOLD
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = c.greenBg,
+                    border = BorderStroke(1.dp, c.green.copy(alpha = 0.2f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -625,20 +584,20 @@ fun StudentsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.Info, contentDescription = null, tint = c.blue, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Info, contentDescription = null, tint = c.green, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "Total $totalStudents students • $activeCount Active • $inactiveCount On Hold",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = c.blue,
+                            text = "Total $totalStudents • $activeCount Active • $dueCount Due • $inactiveCount Hold",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.green,
                             modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.blue, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.green, modifier = Modifier.size(18.dp))
                     }
                 }
             }

@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,29 +154,29 @@ internal fun StudentFormDialog(
             .distinctBy { it.lowercase() }
     }
 
-    var step by remember { mutableIntStateOf(0) } // 0 = basic, 1 = school/route, 2 = parent/fee
-    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
-    var studentClass by remember { mutableStateOf(existing?.studentClass.orEmpty()) }
-    var selectedSchoolId by remember { mutableStateOf(existing?.schoolId ?: schools.firstOrNull()?.id) }
+    var step by rememberSaveable(tempId) { mutableIntStateOf(0) } // 0 = basic, 1 = school/route, 2 = parent/fee
+    var name by rememberSaveable(tempId) { mutableStateOf(existing?.name.orEmpty()) }
+    var studentClass by rememberSaveable(tempId) { mutableStateOf(existing?.studentClass.orEmpty()) }
+    var selectedSchoolId by rememberSaveable(tempId) { mutableStateOf(existing?.schoolId ?: schools.firstOrNull()?.id) }
     var showSchoolPicker by remember { mutableStateOf(false) }
     var showInlineAddSchool by remember { mutableStateOf(false) }
-    var photoPath by remember { mutableStateOf(existing?.photoPath) }
-    var pickup by remember { mutableStateOf(existing?.pickupPoint.orEmpty()) }
-    var drop by remember { mutableStateOf(existing?.dropPoint.orEmpty()) }
-    var pinnedLat by remember(existingCoord) { mutableStateOf(existingCoord?.lat) }
-    var pinnedLng by remember(existingCoord) { mutableStateOf(existingCoord?.lng) }
+    var photoPath by rememberSaveable(tempId) { mutableStateOf(existing?.photoPath) }
+    var pickup by rememberSaveable(tempId) { mutableStateOf(existing?.pickupPoint.orEmpty()) }
+    var drop by rememberSaveable(tempId) { mutableStateOf(existing?.dropPoint.orEmpty()) }
+    var pinnedLat by rememberSaveable(tempId, existingCoord) { mutableStateOf(existingCoord?.lat) }
+    var pinnedLng by rememberSaveable(tempId, existingCoord) { mutableStateOf(existingCoord?.lng) }
     var showHouseMapPicker by remember { mutableStateOf(false) }
-    var routeOrderText by remember { mutableStateOf(defaultRouteOrder.toString()) }
-    var feeText by remember { mutableStateOf(existing?.let { MoneyAndDates.paiseToPlainRupees(it.monthlyFeePaise) } ?: "") }
-    var dueDayText by remember { mutableStateOf((existing?.dueDay ?: 5).toString()) }
-    var joinDate by remember { mutableStateOf(existing?.joinDate ?: MoneyAndDates.todayIso()) }
+    var routeOrderText by rememberSaveable(tempId) { mutableStateOf(defaultRouteOrder.toString()) }
+    var feeText by rememberSaveable(tempId) { mutableStateOf(existing?.let { MoneyAndDates.paiseToPlainRupees(it.monthlyFeePaise) } ?: "") }
+    var dueDayText by rememberSaveable(tempId) { mutableStateOf((existing?.dueDay ?: 5).toString()) }
+    var joinDate by rememberSaveable(tempId) { mutableStateOf(existing?.joinDate ?: MoneyAndDates.todayIso()) }
     var selectedBillingMode by remember(existingBillingMode, defaultBillingMode) {
         mutableStateOf(existingBillingMode ?: defaultBillingMode)
     }
-    var gName by remember { mutableStateOf(existingGuardian?.name.orEmpty()) }
-    var gPhone by remember { mutableStateOf(existingGuardian?.phone.orEmpty()) }
-    var gWa by remember { mutableStateOf(existingGuardian?.whatsappNumber.orEmpty()) }
-    var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
+    var gName by rememberSaveable(tempId) { mutableStateOf(existingGuardian?.name.orEmpty()) }
+    var gPhone by rememberSaveable(tempId) { mutableStateOf(existingGuardian?.phone.orEmpty()) }
+    var gWa by rememberSaveable(tempId) { mutableStateOf(existingGuardian?.whatsappNumber.orEmpty()) }
+    var notes by rememberSaveable(tempId) { mutableStateOf(existing?.notes.orEmpty()) }
 
     val captureCurrentGps: () -> Unit = {
         runCatching {
@@ -257,7 +258,7 @@ internal fun StudentFormDialog(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
@@ -364,7 +365,7 @@ internal fun StudentFormDialog(
                                             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                                             if (granted) launchCameraCapture() else cameraPermLauncher.launch(Manifest.permission.CAMERA)
                                         },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier.height(48.dp)
                                     ) {
                                         Icon(Icons.Rounded.PhotoCamera, null, modifier = Modifier.size(18.dp))
@@ -375,7 +376,7 @@ internal fun StudentFormDialog(
                                         onClick = {
                                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                         },
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(8.dp),
                                         modifier = Modifier.height(48.dp)
                                     ) {
                                         Icon(Icons.Rounded.PhotoLibrary, null, modifier = Modifier.size(18.dp))
@@ -389,7 +390,7 @@ internal fun StudentFormDialog(
                                 onValueChange = { name = it },
                                 label = { Text("${s.navStudents} *") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
@@ -416,7 +417,7 @@ internal fun StudentFormDialog(
                                     onValueChange = { studentClass = it },
                                     label = { Text("${s.classLabel} (select or type)") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.weight(1f)
                                 )
                                 val isNewClass = studentClass.trim().isNotEmpty() &&
@@ -439,7 +440,7 @@ internal fun StudentFormDialog(
                             val selectedSchool = schools.firstOrNull { it.id == selectedSchoolId }
                             Surface(
                                 onClick = { showSchoolPicker = true },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                 border = BorderStroke(1.dp, c.cardBorder),
                                 modifier = Modifier
@@ -499,7 +500,7 @@ internal fun StudentFormDialog(
                                     onValueChange = { pickup = it },
                                     label = { Text("Pickup / Nearby Location") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.weight(1f)
                                 )
                                 val isNewLoc = pickup.trim().isNotEmpty() &&
@@ -575,7 +576,7 @@ internal fun StudentFormDialog(
                                 onValueChange = { drop = it },
                                 label = { Text("Drop Point") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
@@ -584,7 +585,7 @@ internal fun StudentFormDialog(
                                 label = { Text("Stop #") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -596,7 +597,7 @@ internal fun StudentFormDialog(
                                     val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
                                     contactPicker.launch(intent)
                                 },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
@@ -610,7 +611,7 @@ internal fun StudentFormDialog(
                                 onValueChange = { gName = it },
                                 label = { Text("Parent Name") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
@@ -619,7 +620,7 @@ internal fun StudentFormDialog(
                                 label = { Text("Phone (10 digits)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
@@ -628,7 +629,7 @@ internal fun StudentFormDialog(
                                 label = { Text(s.whatsapp) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
@@ -648,7 +649,7 @@ internal fun StudentFormDialog(
                                     onClick = {
                                         selectedBillingMode = BillingCycleMode.REGISTRATION_DATE
                                         runCatching { LocalDate.parse(joinDate) }.getOrNull()?.let { d ->
-                                            dueDayText = d.dayOfMonth.coerceIn(1, 28).toString()
+                                            dueDayText = d.dayOfMonth.coerceIn(1, 31).toString()
                                         }
                                     },
                                     label = { Text("From Join Date", maxLines = 1) },
@@ -662,7 +663,7 @@ internal fun StudentFormDialog(
                                     label = { Text("${s.navFees} (₹)") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.weight(1f)
                                 )
                                 OutlinedTextField(
@@ -671,7 +672,7 @@ internal fun StudentFormDialog(
                                     label = { Text("Due Day") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.weight(0.8f)
                                 )
                             }
@@ -679,7 +680,7 @@ internal fun StudentFormDialog(
                                 value = notes,
                                 onValueChange = { notes = it },
                                 label = { Text("Notes") },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -727,7 +728,7 @@ internal fun StudentFormDialog(
                         onClick = {
                             val feePaise = MoneyAndDates.rupeesInputToPaise(feeText) ?: 0L
                             val order = routeOrderText.toIntOrNull() ?: defaultRouteOrder
-                            val due = dueDayText.toIntOrNull()?.coerceIn(1, 28) ?: 5
+                            val due = dueDayText.toIntOrNull()?.coerceIn(1, 31) ?: 5
                             onSave(
                                 name, studentClass, selectedSchoolId, photoPath, pickup, drop, order,
                                 feePaise, due, joinDate, existing?.leaveDate, notes,

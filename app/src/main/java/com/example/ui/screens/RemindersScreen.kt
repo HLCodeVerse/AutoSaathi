@@ -181,27 +181,42 @@ fun RemindersScreen(
                     )
                     item {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, c.accentBorder),
+                            shadowElevation = if (c.isDark) 0.dp else 3.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Queue ${queueIndex % defaulters.size + 1} / ${defaulters.size}", style = MaterialTheme.typography.labelLarge)
+                                    Surface(shape = RoundedCornerShape(999.dp), color = c.accentSoft) {
+                                        Text(
+                                            text = "Queue ${queueIndex % defaulters.size + 1} / ${defaulters.size}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = c.accent,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
                                     TextButton(onClick = { queueIndex = (queueIndex + 1) % defaulters.size }) {
-                                        Text(s.nextParent, fontWeight = FontWeight.Bold)
-                                        Icon(Icons.Rounded.SkipNext, contentDescription = null)
+                                        Text(s.nextParent, fontWeight = FontWeight.Bold, color = c.accent)
+                                        Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = c.accent)
                                     }
                                 }
-                                Text("${current.studentName} • ${MoneyAndDates.formatPaise(current.totalDuePaise)}", style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    text = "${current.studentName} • ${MoneyAndDates.formatPaise(current.totalDuePaise)}",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
                                 if (current.billingCycleLabel.isNotBlank()) {
                                     Text(
                                         text = "Cycle: ${current.billingCycleLabel}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(draftedMsg, style = MaterialTheme.typography.bodyMedium)
+                                Text(draftedMsg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                                 if (remindedRecently) {
                                     StatusPill(s.remindedRecentlyWarning, Icons.Rounded.WarningAmber, c.amber, c.amberBg)
                                 }

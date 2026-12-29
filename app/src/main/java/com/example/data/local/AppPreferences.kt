@@ -157,7 +157,7 @@ data class UserPrefs(
     val driverId: String? = null,
     val driverEmail: String? = null,
     val language: AppLanguage = AppLanguage.ODIA,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val themeStyle: AppThemeStyle = AppThemeStyle.CLASSIC_AUTO,
     val cardStyle: CardStyle = CardStyle.SOFT_ROUNDED,
     val soundEffectsEnabled: Boolean = true,

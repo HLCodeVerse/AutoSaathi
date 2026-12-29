@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SubscriptionEntity::class,
         SubscriptionPaymentEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class SchoolAutoDatabase : RoomDatabase() {
@@ -80,13 +80,44 @@ abstract class SchoolAutoDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE students ADD COLUMN billingCycle TEXT NOT NULL DEFAULT 'calendar'")
+                db.execSQL("ALTER TABLE fee_invoices ADD COLUMN periodStart TEXT")
+                db.execSQL("ALTER TABLE fee_invoices ADD COLUMN periodEnd TEXT")
+                db.execSQL("ALTER TABLE fee_invoices ADD COLUMN dueDate TEXT")
+
+                // Backfill existing calendar invoices with period start, period end, and due date
+                db.execSQL(
+                    """
+                    UPDATE fee_invoices
+                    SET periodStart = month || '-01',
+                        periodEnd = date(month || '-01', '+1 month', '-1 day'),
+                        dueDate = printf('%s-%02d', month,
+                            COALESCE(
+                                (SELECT MIN(s.dueDay, CAST(strftime('%d', date(fee_invoices.month || '-01', '+1 month', '-1 day')) AS INTEGER))
+                                 FROM students s WHERE s.id = fee_invoices.studentId),
+                                5
+                            )
+                        )
+                    WHERE periodStart IS NULL
+                    """.trimIndent()
+                )
+
+                // Replace global receiptNo unique index with per-driver unique (driverId, receiptNo)
+                db.execSQL("DROP INDEX IF EXISTS index_payments_receiptNo")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_payments_driverId_receiptNo ON payments (driverId, receiptNo)")
+            }
+        }
+
         /**
          * Explicit forward-only migrations array. Never uses fallbackToDestructiveMigration.
          */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
-            MIGRATION_3_4
+            MIGRATION_3_4,
+            MIGRATION_4_5
         )
 
         @Volatile

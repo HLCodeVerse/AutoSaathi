@@ -10,34 +10,20 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.AppLanguage
 
-val OutfitDisplayFamily = FontFamily(
-    Font(R.font.outfit, FontWeight.Normal),
-    Font(R.font.outfit, FontWeight.Medium),
-    Font(R.font.outfit, FontWeight.SemiBold),
-    Font(R.font.outfit, FontWeight.Bold),
-    Font(R.font.outfit, FontWeight.ExtraBold)
+val AnekLatinFamily = FontFamily(
+    Font(R.font.anek_latin, FontWeight.Normal),
+    Font(R.font.anek_latin, FontWeight.Medium),
+    Font(R.font.anek_latin, FontWeight.SemiBold),
+    Font(R.font.anek_latin, FontWeight.Bold),
+    Font(R.font.anek_latin, FontWeight.ExtraBold)
 )
 
-val PlusJakartaSansFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
-    Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold)
-)
-
-val NotoSansFamily = FontFamily(
-    Font(R.font.noto_sans, FontWeight.Normal),
-    Font(R.font.noto_sans, FontWeight.Medium),
-    Font(R.font.noto_sans, FontWeight.SemiBold),
-    Font(R.font.noto_sans, FontWeight.Bold)
-)
-
-val NotoSansOriyaFamily = FontFamily(
-    Font(R.font.noto_sans_oriya, FontWeight.Normal),
-    Font(R.font.noto_sans_oriya, FontWeight.Medium),
-    Font(R.font.noto_sans_oriya, FontWeight.SemiBold),
-    Font(R.font.noto_sans_oriya, FontWeight.Bold)
+val AnekOdiaFamily = FontFamily(
+    Font(R.font.anek_odia, FontWeight.Normal),
+    Font(R.font.anek_odia, FontWeight.Medium),
+    Font(R.font.anek_odia, FontWeight.SemiBold),
+    Font(R.font.anek_odia, FontWeight.Bold),
+    Font(R.font.anek_odia, FontWeight.ExtraBold)
 )
 
 val NotoSansDevanagariFamily = FontFamily(
@@ -47,39 +33,31 @@ val NotoSansDevanagariFamily = FontFamily(
     Font(R.font.noto_sans_devanagari, FontWeight.Bold)
 )
 
+// Backwards-compatible aliases
+val OutfitDisplayFamily = AnekLatinFamily
+val PlusJakartaSansFamily = AnekLatinFamily
+val NotoSansFamily = AnekLatinFamily
+val NotoSansOriyaFamily = AnekOdiaFamily
+
 fun fontFamilyFor(language: AppLanguage): FontFamily = when (language) {
-    AppLanguage.ODIA -> NotoSansOriyaFamily
+    AppLanguage.ODIA -> AnekOdiaFamily
     AppLanguage.HINDI -> NotoSansDevanagariFamily
-    AppLanguage.ENGLISH -> PlusJakartaSansFamily
+    AppLanguage.ENGLISH -> AnekLatinFamily
 }
 
-fun displayFontFamilyFor(language: AppLanguage): FontFamily = when (language) {
-    AppLanguage.ODIA -> NotoSansOriyaFamily
-    AppLanguage.HINDI -> NotoSansDevanagariFamily
-    AppLanguage.ENGLISH -> OutfitDisplayFamily
-}
+fun displayFontFamilyFor(language: AppLanguage): FontFamily = fontFamilyFor(language)
 
 /**
- * Distinctive Studio Typography:
- * Outfit for bold display/titles/KPI numerals + Plus Jakarta Sans for clean UI body,
- * with native Noto Sans Oriya / Devanagari fallbacks for regional legibility.
+ * AutoSaathi Design System Typography (Anek Latin + Anek Odia):
+ * Scale anchored strictly at: 32sp amount · 20sp title · 16sp body · 13sp caption.
+ * All numeric display styles enforce tabular numerals (`tnum`) for clean right-alignment.
  */
 fun schoolAutoTypography(language: AppLanguage): Typography {
-    val displayFamily = displayFontFamilyFor(language)
-    val bodyFamily = fontFamilyFor(language)
-    val numFamily = OutfitDisplayFamily
+    val family = fontFamilyFor(language)
+    val numFamily = AnekLatinFamily
     val safePlatformStyle = PlatformTextStyle(includeFontPadding = language != AppLanguage.ENGLISH)
     return Typography(
         displayLarge = TextStyle(
-            fontFamily = numFamily,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 40.sp,
-            lineHeight = 46.sp,
-            letterSpacing = (-1.0).sp,
-            fontFeatureSettings = "tnum",
-            platformStyle = safePlatformStyle
-        ),
-        displayMedium = TextStyle(
             fontFamily = numFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 36.sp,
@@ -88,105 +66,110 @@ fun schoolAutoTypography(language: AppLanguage): Typography {
             fontFeatureSettings = "tnum",
             platformStyle = safePlatformStyle
         ),
-        displaySmall = TextStyle(
+        displayMedium = TextStyle(
             fontFamily = numFamily,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
+            fontWeight = FontWeight.Bold,
+            fontSize = 32.sp, // Hero amount
+            lineHeight = 38.sp,
             letterSpacing = (-0.6).sp,
             fontFeatureSettings = "tnum",
             platformStyle = safePlatformStyle
         ),
-        headlineLarge = TextStyle(
-            fontFamily = displayFamily,
-            fontWeight = FontWeight.ExtraBold,
+        displaySmall = TextStyle(
+            fontFamily = numFamily,
+            fontWeight = FontWeight.Bold,
             fontSize = 28.sp,
             lineHeight = 34.sp,
-            letterSpacing = (-0.5).sp,
+            letterSpacing = (-0.4).sp,
+            fontFeatureSettings = "tnum",
+            platformStyle = safePlatformStyle
+        ),
+        headlineLarge = TextStyle(
+            fontFamily = family,
+            fontWeight = FontWeight.Bold,
+            fontSize = 24.sp,
+            lineHeight = 30.sp,
+            letterSpacing = (-0.3).sp,
             platformStyle = safePlatformStyle
         ),
         headlineMedium = TextStyle(
-            fontFamily = displayFamily,
+            fontFamily = family,
             fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-            lineHeight = 32.sp,
-            letterSpacing = (-0.4).sp,
-            platformStyle = safePlatformStyle
-        ),
-        headlineSmall = TextStyle(
-            fontFamily = displayFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
+            fontSize = 20.sp, // Screen title
             lineHeight = 28.sp,
-            letterSpacing = (-0.25).sp,
-            platformStyle = safePlatformStyle
-        ),
-        titleLarge = TextStyle(
-            fontFamily = displayFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 19.sp,
-            lineHeight = 26.sp,
             letterSpacing = (-0.2).sp,
             platformStyle = safePlatformStyle
         ),
-        titleMedium = TextStyle(
-            fontFamily = bodyFamily,
+        headlineSmall = TextStyle(
+            fontFamily = family,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 16.sp,
-            lineHeight = 24.sp,
+            fontSize = 20.sp, // Title
+            lineHeight = 26.sp,
+            letterSpacing = (-0.15).sp,
+            platformStyle = safePlatformStyle
+        ),
+        titleLarge = TextStyle(
+            fontFamily = family,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 20.sp, // Section title
+            lineHeight = 26.sp,
             letterSpacing = (-0.1).sp,
             platformStyle = safePlatformStyle
         ),
+        titleMedium = TextStyle(
+            fontFamily = family,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp, // Row title / body strong
+            lineHeight = 24.sp,
+            platformStyle = safePlatformStyle
+        ),
         titleSmall = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = family,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             lineHeight = 20.sp,
             platformStyle = safePlatformStyle
         ),
         bodyLarge = TextStyle(
-            fontFamily = bodyFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 15.sp,
-            lineHeight = 23.sp,
+            fontFamily = family,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp, // Body
+            lineHeight = 24.sp,
             platformStyle = safePlatformStyle
         ),
         bodyMedium = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = family,
             fontWeight = FontWeight.Normal,
             fontSize = 14.sp,
-            lineHeight = 21.sp,
+            lineHeight = 20.sp,
             platformStyle = safePlatformStyle
         ),
         bodySmall = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = family,
             fontWeight = FontWeight.Normal,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
+            fontSize = 13.sp, // Caption
+            lineHeight = 18.sp,
             platformStyle = safePlatformStyle
         ),
         labelLarge = TextStyle(
-            fontFamily = bodyFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
+            fontFamily = family,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp, // Button label
             lineHeight = 20.sp,
-            letterSpacing = 0.1.sp,
             platformStyle = safePlatformStyle
         ),
         labelMedium = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = family,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            letterSpacing = 0.15.sp,
+            fontSize = 13.sp, // Chip / badge caption
+            lineHeight = 18.sp,
             platformStyle = safePlatformStyle
         ),
         labelSmall = TextStyle(
-            fontFamily = bodyFamily,
+            fontFamily = family,
             fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            letterSpacing = 0.2.sp,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
             platformStyle = safePlatformStyle
         )
     )

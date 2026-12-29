@@ -70,22 +70,23 @@ fun BigPrimaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     loading: Boolean = false,
-    containerColor: Color = MaterialTheme.colorScheme.primary,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimary
+    containerColor: Color = LocalSchoolAutoColors.current.action,
+    contentColor: Color = LocalSchoolAutoColors.current.onAction
 ) {
     val reduced = LocalReducedMotion.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed && enabled && !loading && !reduced) 0.97f else 1f,
-        animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
-            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
-        ),
+        targetValue = if (pressed && enabled && !loading && !reduced) 0.965f else 1f,
+        animationSpec = tween(durationMillis = if (reduced) 0 else 95),
         label = "primaryBtnScale"
     )
     Button(
-        onClick = onClick,
+        onClick = {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled && !loading,
         interactionSource = interactionSource,
         modifier = modifier
@@ -112,12 +113,12 @@ fun BigPrimaryButton(
             )
             Spacer(Modifier.width(10.dp))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
             Spacer(Modifier.width(10.dp))
         }
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -132,14 +133,18 @@ fun BigOutlinedButton(
     icon: ImageVector? = null,
     enabled: Boolean = true
 ) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     OutlinedButton(
-        onClick = onClick,
+        onClick = {
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -147,7 +152,7 @@ fun BigOutlinedButton(
         }
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -199,7 +204,7 @@ fun EmptyStateCard(
     val colors = LocalSchoolAutoColors.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, colors.cardBorder)
     ) {

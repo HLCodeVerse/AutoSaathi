@@ -181,54 +181,55 @@ fun ExpensesScreen(
 
             // Animated Profit Hero Card
             item {
-                StaggeredReveal(index = 0) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = if (profitPaise >= 0L) c.greenBg else c.redBg,
-                        border = BorderStroke(1.dp, (if (profitPaise >= 0L) c.green else c.red).copy(alpha = 0.25f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "${s.netProfit} • ${MoneyAndDates.formatMonthLabel(selectedMonth)}",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = if (profitPaise >= 0L) c.green else c.red
-                                )
-                                if (monthCollectedPaise > 0L) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = (if (profitPaise >= 0L) c.green else c.red).copy(alpha = 0.16f)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (profitPaise >= 0L) c.greenBg else c.redBg,
+                    border = BorderStroke(1.dp, (if (profitPaise >= 0L) c.green else c.red).copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${s.netProfit} • ${MoneyAndDates.formatMonthLabel(selectedMonth)}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (profitPaise >= 0L) c.green else c.red
+                            )
+                            if (monthCollectedPaise > 0L) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = (if (profitPaise >= 0L) c.green else c.red).copy(alpha = 0.16f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.TrendingUp, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (profitPaise >= 0L) c.green else c.red)
-                                            Text(
-                                                text = "$marginPct% saved",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = if (profitPaise >= 0L) c.green else c.red
-                                            )
-                                        }
+                                        Icon(Icons.Rounded.TrendingUp, contentDescription = null, modifier = Modifier.size(14.dp), tint = if (profitPaise >= 0L) c.green else c.red)
+                                        Text(
+                                            text = "$marginPct% saved",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (profitPaise >= 0L) c.green else c.red
+                                        )
                                     }
                                 }
                             }
-                            AnimatedMoneyText(
-                                amountPaise = profitPaise,
-                                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (profitPaise >= 0L) c.green else c.red
-                            )
-                            Text(
-                                "${s.collected}: ${MoneyAndDates.formatPaise(monthCollectedPaise)}  •  Expenses: ${MoneyAndDates.formatPaise(monthExpensePaise)}",
-                                style = MaterialTheme.typography.labelMedium
-                            )
                         }
+                        AnimatedMoneyText(
+                            amountPaise = profitPaise,
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (profitPaise >= 0L) c.green else c.red
+                        )
+                        Text(
+                            "${s.collected}: ${MoneyAndDates.formatPaise(monthCollectedPaise)}  •  Expenses: ${MoneyAndDates.formatPaise(monthExpensePaise)}",
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
                 }
             }
@@ -246,14 +247,12 @@ fun ExpensesScreen(
 
             if (categorySlices.isNotEmpty()) {
                 item {
-                    StaggeredReveal(index = 1) {
-                        DonutBreakdownChart(
-                            title = "Expense Breakdown",
-                            centerLabel = "Total",
-                            centerValue = MoneyAndDates.formatPaise(monthExpensePaise),
-                            slices = categorySlices
-                        )
-                    }
+                    DonutBreakdownChart(
+                        title = "Expense Breakdown",
+                        centerLabel = "Total",
+                        centerValue = MoneyAndDates.formatPaise(monthExpensePaise),
+                        slices = categorySlices
+                    )
                 }
             }
 
@@ -266,61 +265,62 @@ fun ExpensesScreen(
                     )
                 }
             } else {
-                itemsIndexed(monthExpenses, key = { _, exp -> exp.id }) { idx, exp ->
+                itemsIndexed(monthExpenses, key = { _, exp -> exp.id }) { _, exp ->
                     val catEnum = ExpenseCategory.fromCode(exp.category)
                     val (label, icon, col) = expenseCategoryMeta(catEnum)
-                    StaggeredReveal(index = idx, baseDelayMs = 28) {
-                        BouncyCard(
-                            onClick = {},
-                            shape = RoundedCornerShape(18.dp),
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, c.cardBorder),
-                            modifier = Modifier.fillMaxWidth()
+                    BouncyCard(
+                        onClick = {},
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, c.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(col.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(col.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(icon, contentDescription = null, tint = col, modifier = Modifier.size(22.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                                    Text(
-                                        listOfNotNull(
-                                            MoneyAndDates.formatDateLabel(exp.date),
-                                            exp.note.takeIf { it.isNotBlank() }
-                                        ).joinToString(" • "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Icon(icon, contentDescription = null, tint = col, modifier = Modifier.size(22.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                                 Text(
-                                    MoneyAndDates.formatPaise(exp.amountPaise),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = c.red
+                                    listOfNotNull(
+                                        MoneyAndDates.formatDateLabel(exp.date),
+                                        exp.note.takeIf { it.isNotBlank() }
+                                    ).joinToString(" • "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                if (!subscriptionEval.isReadOnly) {
-                                    IconButton(
-                                        onClick = {
-                                            SoundEffectsManager.playTap(soundOn)
-                                            onDeleteExpense(exp)
-                                        },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = s.delete, tint = c.red)
-                                    }
+                            }
+                            Text(
+                                MoneyAndDates.formatPaise(exp.amountPaise),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = c.red
+                            )
+                            if (!subscriptionEval.isReadOnly) {
+                                IconButton(
+                                    onClick = {
+                                        SoundEffectsManager.playTap(soundOn)
+                                        onDeleteExpense(exp)
+                                    },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = s.delete, tint = c.red)
                                 }
                             }
                         }
@@ -369,7 +369,7 @@ private fun ModernAddExpenseDialog(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
@@ -470,7 +470,7 @@ private fun ModernAddExpenseDialog(
                     textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("expense_amount_input")
@@ -514,7 +514,7 @@ private fun ModernAddExpenseDialog(
                     onValueChange = { note = it },
                     label = { Text("Note (e.g. Petrol pump, puncture)") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -647,42 +647,34 @@ fun ReportsScreen(
 
             // Visual Driver-Friendly Graphs
             item {
-                StaggeredReveal(index = 0) {
-                    IncomeExpenseBarChart(
-                        incomePaise = monthCollected,
-                        expensePaise = monthExpenses,
-                        incomeLabel = s.collected,
-                        expenseLabel = "Expense"
-                    )
-                }
+                IncomeExpenseBarChart(
+                    incomePaise = monthCollected,
+                    expensePaise = monthExpenses,
+                    incomeLabel = s.collected,
+                    expenseLabel = "Expense"
+                )
             }
             item {
-                StaggeredReveal(index = 1) {
-                    AttendanceTrendChart(points = trendPoints, title = "7-Day Attendance Trend")
-                }
+                AttendanceTrendChart(points = trendPoints, title = "7-Day Attendance Trend")
             }
             if (ledger.isNotEmpty()) {
                 item {
-                    StaggeredReveal(index = 2) {
-                        DonutBreakdownChart(
-                            title = "Fee Status ($monthLabel)",
-                            centerLabel = "Students",
-                            centerValue = "${ledger.size}",
-                            slices = feeSlices
-                        )
-                    }
+                    DonutBreakdownChart(
+                        title = "Fee Status ($monthLabel)",
+                        centerLabel = "Students",
+                        centerValue = "${ledger.size}",
+                        slices = feeSlices
+                    )
                 }
             }
             if (expenseSlices.isNotEmpty()) {
                 item {
-                    StaggeredReveal(index = 3) {
-                        DonutBreakdownChart(
-                            title = "Spending by Category ($monthLabel)",
-                            centerLabel = "Total",
-                            centerValue = MoneyAndDates.formatPaise(monthExpenses),
-                            slices = expenseSlices
-                        )
-                    }
+                    DonutBreakdownChart(
+                        title = "Spending by Category ($monthLabel)",
+                        centerLabel = "Total",
+                        centerValue = MoneyAndDates.formatPaise(monthExpenses),
+                        slices = expenseSlices
+                    )
                 }
             }
 
@@ -816,7 +808,7 @@ private fun ReportExportCard(
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, c.cardBorder),
         modifier = Modifier.fillMaxWidth()

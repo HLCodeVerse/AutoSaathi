@@ -39,6 +39,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -46,7 +50,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payment
 import androidx.compose.material.icons.rounded.QrCode2
@@ -56,7 +59,9 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.VolumeUp
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -68,7 +73,6 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Visibility
@@ -114,11 +118,9 @@ import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -207,7 +209,10 @@ fun SubscriptionScreen(
     val soundOn = LocalSoundEnabled.current
     val reduced = LocalReducedMotion.current
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val copyToClipboard: (String) -> Unit = { text ->
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("AutoSaathi", text))
+    }
 
     var liveNowMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(eval.expiryEpochMs, eval.isReadOnly) {
@@ -317,7 +322,7 @@ fun SubscriptionScreen(
                 }
                 if (isLockedMode && onLogout != null) {
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.Rounded.Logout, contentDescription = s.logout)
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = s.logout)
                     }
                 }
             }
@@ -1175,7 +1180,7 @@ fun SubscriptionScreen(
                                                 }
                                                 IconButton(
                                                     onClick = {
-                                                        clipboard.setText(AnnotatedString(planConfig.ownerUpiId))
+                                                        copyToClipboard(planConfig.ownerUpiId)
                                                         Toast.makeText(context, "Owner UPI ID copied", Toast.LENGTH_SHORT).show()
                                                         SoundEffectsManager.playTap(soundOn)
                                                     },
@@ -1308,7 +1313,7 @@ fun SubscriptionScreen(
                                     }
                                     IconButton(
                                         onClick = {
-                                            clipboard.setText(AnnotatedString(planConfig.bankAccountNo))
+                                            copyToClipboard(planConfig.bankAccountNo)
                                             Toast.makeText(context, "Account number copied", Toast.LENGTH_SHORT).show()
                                             SoundEffectsManager.playTap(soundOn)
                                         },
@@ -1329,7 +1334,7 @@ fun SubscriptionScreen(
                                         }
                                         IconButton(
                                             onClick = {
-                                                clipboard.setText(AnnotatedString(planConfig.bankIfsc))
+                                                copyToClipboard(planConfig.bankIfsc)
                                                 Toast.makeText(context, "IFSC code copied", Toast.LENGTH_SHORT).show()
                                                 SoundEffectsManager.playTap(soundOn)
                                             },
@@ -1348,7 +1353,7 @@ fun SubscriptionScreen(
                                             if (planConfig.bankIfsc.isNotBlank()) appendLine("IFSC Code: ${planConfig.bankIfsc}")
                                             append("Amount: ${MoneyAndDates.formatPaise(totalPaise)}")
                                         }
-                                        clipboard.setText(AnnotatedString(allDetails))
+                                        copyToClipboard(allDetails)
                                         Toast.makeText(context, "All bank details copied", Toast.LENGTH_SHORT).show()
                                         SoundEffectsManager.playTap(soundOn)
                                     },
@@ -1679,7 +1684,7 @@ fun SubscriptionScreen(
                                         modifier = Modifier.weight(1f).height(48.dp).testTag("owner_whatsapp_support_button"),
                                         contentPadding = PaddingValues(horizontal = 8.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text("WhatsApp", maxLines = 1)
                                     }
@@ -1695,7 +1700,7 @@ fun SubscriptionScreen(
                                                     }
                                                 )
                                             }.onFailure {
-                                                clipboard.setText(AnnotatedString(planConfig.ownerEmail))
+                                                copyToClipboard(planConfig.ownerEmail)
                                                 Toast.makeText(context, "Email copied: ${planConfig.ownerEmail}", Toast.LENGTH_SHORT).show()
                                             }
                                         },
@@ -2290,7 +2295,7 @@ fun SettingsScreen(
 
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 Text("Sound effects", style = MaterialTheme.typography.bodyLarge)
                             }
                             Switch(checked = prefs.soundEffectsEnabled, onCheckedChange = { enabled ->
@@ -2440,7 +2445,7 @@ fun SettingsScreen(
                             ) {
                                 Text("Get Key")
                                 Spacer(Modifier.width(4.dp))
-                                Icon(Icons.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                             }
                         }
 
@@ -2792,7 +2797,7 @@ fun SettingsScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { showLogoutDialog = true }, modifier = Modifier.weight(1f).height(52.dp)) {
-                        Icon(Icons.Rounded.Logout, null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Logout, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(s.logout)
                     }

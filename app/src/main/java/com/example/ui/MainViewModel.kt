@@ -487,8 +487,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val totalDue = net + carry - paidThis
             val status = InvoiceEngine.resolveStatus(net, carry, paidThis)
             val g = primaryGuardianByStudent[st.id]
-            val mode = userPrefs.effectiveBillingModeFor(st.id)
+            val mode = if (st.billingCycle.isNotBlank()) BillingCycleMode.fromCode(st.billingCycle) else userPrefs.effectiveBillingModeFor(st.id)
             val cycle = InvoiceEngine.computeBillingCycle(month, st.joinDate, mode, st.dueDay)
+            val pStart = inv.periodStart?.takeIf { it.isNotBlank() } ?: cycle.startDate.toString()
+            val pEnd = inv.periodEnd?.takeIf { it.isNotBlank() } ?: cycle.endDate.toString()
+            val dueDt = inv.dueDate?.takeIf { it.isNotBlank() } ?: cycle.dueDate.toString()
+            val overdue = InvoiceEngine.isInvoiceOverdue(totalDue, dueDt)
+            val cycleLabel = if (!inv.periodStart.isNullOrBlank() && !inv.periodEnd.isNullOrBlank()) {
+                val fmt = java.time.format.DateTimeFormatter.ofPattern("dd MMM")
+                val sDate = runCatching { LocalDate.parse(inv.periodStart).format(fmt) }.getOrNull()
+                val eDate = runCatching { LocalDate.parse(inv.periodEnd).format(fmt) }.getOrNull()
+                if (sDate != null && eDate != null) "$sDate – $eDate" else cycle.label
+            } else cycle.label
             InvoiceLedgerRow(
                 invoiceId = inv.id,
                 studentId = st.id,
@@ -509,7 +519,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lastRemindedAtMs = lastReminderByStudent[st.id],
                 dueDay = cycle.dueDay,
                 billingMode = mode,
-                billingCycleLabel = cycle.label
+                billingCycleLabel = cycleLabel,
+                periodStart = pStart,
+                periodEnd = pEnd,
+                dueDate = dueDt,
+                isOverdue = overdue
             )
         }.sortedBy { it.studentName.lowercase() }
     }
@@ -1144,20 +1158,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
+            val effectiveBillingMode = billingMode
+                ?: existing?.billingCycle?.takeIf { it.isNotBlank() }?.let { BillingCycleMode.fromCode(it) }
+                ?: prefs.value.billingCycleMode
             val saved = repo.saveStudentWithPrimaryGuardian(
                 driverId, existing, name, studentClass, schoolId, photoPath,
                 pickupPoint, dropPoint, routeOrder, monthlyFeePaise, dueDay,
                 joinDate, leaveDate, notes, guardianName, guardianRelation,
-                guardianPhone, guardianWhatsapp
+                guardianPhone, guardianWhatsapp, effectiveBillingMode
             )
             if (pickupLat != null && pickupLng != null) {
                 prefsStore.setStopCoord("student:${saved.id}", pickupLat, pickupLng)
             } else if (existing != null) {
                 prefsStore.removeStopCoord("student:${saved.id}")
             }
-            if (billingMode != null) {
-                prefsStore.setStudentBillingMode(saved.id, billingMode)
-            }
+            prefsStore.setStudentBillingMode(saved.id, effectiveBillingMode)
             SyncWorker.enqueueImmediate(app)
             toast("Student saved")
             onDone()
@@ -1253,7 +1268,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val created = repo.generateMonthlyInvoices(
                 driverId = driverId,
                 monthIso = monthIso,
-                billingModeResolver = { id -> prefs.value.effectiveBillingModeFor(id) }
+                billingModeResolver = { id ->
+                    val st = students.value.firstOrNull { it.id == id }
+                    if (st != null && st.billingCycle.isNotBlank()) BillingCycleMode.fromCode(st.billingCycle)
+                    else prefs.value.effectiveBillingModeFor(id)
+                }
             )
             SyncWorker.enqueueImmediate(app)
             toast(if (created > 0) "Generated $created invoice(s)" else "All invoices already exist for ${MoneyAndDates.formatMonthLabel(monthIso)}")

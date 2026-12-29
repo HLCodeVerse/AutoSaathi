@@ -56,7 +56,8 @@ data class StudentEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
-    val version: Int = 1
+    val version: Int = 1,
+    val billingCycle: String = "calendar" // "calendar" | "joining"
 )
 
 @Entity(
@@ -135,13 +136,16 @@ data class FeeInvoiceEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
-    val version: Int = 1
+    val version: Int = 1,
+    val periodStart: String? = null,
+    val periodEnd: String? = null,
+    val dueDate: String? = null
 )
 
 @Entity(
     tableName = "payments",
     indices = [
-        Index(value = ["receiptNo"], unique = true),
+        Index(value = ["driverId", "receiptNo"], unique = true),
         Index("driverId"),
         Index("invoiceId")
     ]

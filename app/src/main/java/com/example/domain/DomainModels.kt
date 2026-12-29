@@ -20,12 +20,12 @@ enum class ThemeMode(val code: String) {
 
     companion object {
         fun fromCode(code: String?): ThemeMode =
-            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: SYSTEM
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: LIGHT
     }
 }
 
 enum class AppThemeStyle(val code: String, val label: String) {
-    CLASSIC_AUTO("classic_auto", "Classic Auto"),
+    CLASSIC_AUTO("classic_auto", "Forest & Auto"),
     EMERALD_MINT("emerald_mint", "Emerald Mint"),
     ROYAL_INDIGO("royal_indigo", "Royal Indigo"),
     SUNSET_SAFFRON("sunset_saffron", "Sunset Saffron");
@@ -99,12 +99,15 @@ enum class InvoiceStatus {
 }
 
 enum class BillingCycleMode(val code: String) {
-    CALENDAR_MONTH("calendar_month"),
-    REGISTRATION_DATE("registration_date");
+    CALENDAR_MONTH("calendar"),
+    REGISTRATION_DATE("joining");
 
     companion object {
-        fun fromCode(code: String?): BillingCycleMode =
-            if (code.equals("registration_date", ignoreCase = true)) REGISTRATION_DATE else CALENDAR_MONTH
+        fun fromCode(code: String?): BillingCycleMode = when {
+            code.equals("joining", ignoreCase = true) -> REGISTRATION_DATE
+            code.equals("registration_date", ignoreCase = true) -> REGISTRATION_DATE
+            else -> CALENDAR_MONTH
+        }
     }
 }
 
@@ -164,7 +167,11 @@ data class InvoiceLedgerRow(
     val lastRemindedAtMs: Long?,
     val dueDay: Int,
     val billingMode: BillingCycleMode = BillingCycleMode.CALENDAR_MONTH,
-    val billingCycleLabel: String = ""
+    val billingCycleLabel: String = "",
+    val periodStart: String = "",
+    val periodEnd: String = "",
+    val dueDate: String = "",
+    val isOverdue: Boolean = false
 )
 
 data class SyncStatusState(
@@ -210,7 +217,8 @@ data class BackupStudent(
     val schoolId: String?, val photoPath: String?, val pickupPoint: String, val dropPoint: String,
     val routeOrder: Int, val monthlyFeePaise: Long, val dueDay: Int, val joinDate: String,
     val leaveDate: String?, val active: Boolean, val notes: String,
-    val createdAt: Long, val updatedAt: Long, val deletedAt: Long?, val version: Int
+    val createdAt: Long, val updatedAt: Long, val deletedAt: Long?, val version: Int,
+    val billingCycle: String = "calendar"
 )
 
 @Serializable
@@ -237,7 +245,8 @@ data class BackupHoliday(
 data class BackupInvoice(
     val id: String, val driverId: String, val studentId: String, val month: String,
     val amountPaise: Long, val discountPaise: Long, val note: String,
-    val createdAt: Long, val updatedAt: Long, val deletedAt: Long?, val version: Int
+    val createdAt: Long, val updatedAt: Long, val deletedAt: Long?, val version: Int,
+    val periodStart: String? = null, val periodEnd: String? = null, val dueDate: String? = null
 )
 
 @Serializable

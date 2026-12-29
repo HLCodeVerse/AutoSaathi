@@ -94,6 +94,7 @@ import com.example.domain.TemplateType
 import com.example.domain.TripType
 import com.example.ui.MainViewModel
 import com.example.ui.components.AutoSaathiCard
+import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.LocalAppLanguage
@@ -105,6 +106,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.YearMonth
 import java.util.Locale
+
+private enum class StudentProfileTab { FEES, ATTENDANCE, DETAILS }
 
 @Composable
 fun StudentDetailScreen(
@@ -138,6 +141,7 @@ fun StudentDetailScreen(
 
     var showEdit by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(StudentProfileTab.FEES) }
 
     val school = remember(schools, student.schoolId) { schools.firstOrNull { it.id == student.schoolId } }
     val studentCoord = prefsState.stopCoords["student:${student.id}"]
@@ -284,13 +288,18 @@ fun StudentDetailScreen(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp,
+                    bottom = if (!subscriptionEval.isReadOnly && totalPendingDuePaise > 0L) 96.dp else 36.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
 
             // 1. Hero Profile Card
             item {
-                AutoSaathiCard(cornerRadius = 26.dp, modifier = Modifier.fillMaxWidth()) {
+                AutoSaathiCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -301,28 +310,44 @@ fun StudentDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            if (!student.photoPath.isNullOrBlank() && File(student.photoPath).exists()) {
-                                AsyncImage(
-                                    model = File(student.photoPath),
-                                    contentDescription = student.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(72.dp)
-                                        .clip(CircleShape)
-                                )
-                            } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .clip(CircleShape)
+                                    .background(c.accentSoft)
+                                    .padding(2.5.dp)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(72.dp)
+                                        .fillMaxSize()
                                         .clip(CircleShape)
-                                        .background(c.accent),
-                                    contentAlignment = Alignment.Center
+                                        .background(c.accent)
+                                        .padding(2.dp)
                                 ) {
-                                    Text(
-                                        text = student.name.trim().take(1).uppercase().ifBlank { "S" },
-                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = c.onAccent
-                                    )
+                                    if (!student.photoPath.isNullOrBlank() && File(student.photoPath).exists()) {
+                                        AsyncImage(
+                                            model = File(student.photoPath),
+                                            contentDescription = student.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape)
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape)
+                                                .background(c.obsidian),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = student.name.trim().take(1).uppercase().ifBlank { "S" },
+                                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -415,10 +440,48 @@ fun StudentDetailScreen(
                 }
             }
 
-            // 2. Today's Quick Attendance Toggle
-            if (!subscriptionEval.isReadOnly && student.active) {
+            // Tab Switcher: Fees / Attendance / Details
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val tabs = listOf(
+                        StudentProfileTab.FEES to "Fees",
+                        StudentProfileTab.ATTENDANCE to "Attendance",
+                        StudentProfileTab.DETAILS to "Details"
+                    )
+                    tabs.forEach { (tab, label) ->
+                        val selected = activeTab == tab
+                        Surface(
+                            onClick = { activeTab = tab },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) c.accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (selected) c.accent else c.cardBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("student_tab_${tab.name.lowercase()}")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (selected) c.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Today's Quick Attendance Toggle (Attendance tab)
+            if (activeTab == StudentProfileTab.ATTENDANCE && !subscriptionEval.isReadOnly && student.active) {
                 item {
-                    AutoSaathiCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                    AutoSaathiCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -445,9 +508,10 @@ fun StudentDetailScreen(
                 }
             }
 
-            // 3. Fee & Billing Overview
-            item {
-                AutoSaathiCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+            // 3. Fee & Billing Overview (Fees tab)
+            if (activeTab == StudentProfileTab.FEES) {
+                item {
+                    AutoSaathiCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -515,9 +579,12 @@ fun StudentDetailScreen(
                 }
             }
 
-            // 4. Route, Home Location & School Info
-            item {
-                AutoSaathiCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+            }
+
+            // 4. Route, Home Location & School Info (Details tab)
+            if (activeTab == StudentProfileTab.DETAILS) {
+                item {
+                    AutoSaathiCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -592,7 +659,7 @@ fun StudentDetailScreen(
 
             // 5. Enrollment & Notes
             item {
-                AutoSaathiCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                AutoSaathiCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -631,7 +698,7 @@ fun StudentDetailScreen(
 
             // 6. All Guardians
             item {
-                AutoSaathiCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                AutoSaathiCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -673,9 +740,12 @@ fun StudentDetailScreen(
                 }
             }
 
-            // 7. Attendance Summary & Interactive Calendar
-            item {
-                AutoSaathiCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+            }
+
+            // 7. Attendance Summary & Interactive Calendar (Attendance tab)
+            if (activeTab == StudentProfileTab.ATTENDANCE) {
+                item {
+                    AutoSaathiCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -822,9 +892,12 @@ fun StudentDetailScreen(
                 }
             }
 
-            // 8. Monthly Invoices
-            item {
-                Text(
+            }
+
+            // 8. Monthly Invoices (Fees tab)
+            if (activeTab == StudentProfileTab.FEES) {
+                item {
+                    Text(
                     text = "Invoices (${invoices.size})",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.padding(start = 4.dp)
@@ -956,8 +1029,10 @@ fun StudentDetailScreen(
                 }
             }
 
-            // 10. Deactivate / Delete
-            if (!subscriptionEval.isReadOnly) {
+            }
+
+            // 10. Deactivate / Delete (Details tab)
+            if (activeTab == StudentProfileTab.DETAILS && !subscriptionEval.isReadOnly) {
                 item {
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -966,7 +1041,7 @@ fun StudentDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(54.dp),
-                            shape = RoundedCornerShape(16.dp)
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(
                                 if (student.active) Icons.Rounded.Edit else Icons.Rounded.Restore,
@@ -980,7 +1055,7 @@ fun StudentDetailScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(54.dp),
-                            shape = RoundedCornerShape(16.dp)
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Rounded.Delete, contentDescription = null, tint = c.red)
                             Spacer(Modifier.width(6.dp))
@@ -990,6 +1065,32 @@ fun StudentDetailScreen(
                 }
             }
         }
+            // Single pinned Auto Yellow Primary Action when dues exist
+            if (!subscriptionEval.isReadOnly && totalPendingDuePaise > 0L) {
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BigPrimaryButton(
+                            text = "Collect fee • ${MoneyAndDates.formatPaise(totalPendingDuePaise)}",
+                            icon = Icons.Rounded.Payments,
+                            onClick = onOpenFees,
+                            modifier = Modifier
+                                .widthIn(max = 640.dp)
+                                .testTag("student_detail_collect_fee_btn")
+                        )
+                    }
+                }
+            }
         }
     }
 

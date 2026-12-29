@@ -95,14 +95,14 @@ private enum class MainTab(
     val unselectedIcon: ImageVector
 ) {
     HOME("nav_home", Icons.Rounded.Home, Icons.Outlined.Home),
-    ATTENDANCE("nav_attendance", Icons.Rounded.FactCheck, Icons.Outlined.FactCheck),
-    FEES("nav_fees", Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     STUDENTS("nav_students", Icons.Rounded.Groups, Icons.Outlined.Groups),
+    FEES("nav_fees", Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     MORE("nav_more", Icons.Rounded.MoreHoriz, Icons.Outlined.MoreHoriz)
 }
 
 private sealed interface OverlayRoute {
     data object None : OverlayRoute
+    data object Attendance : OverlayRoute
     data class StudentDetail(val studentId: String) : OverlayRoute
     data object Schools : OverlayRoute
     data object Reminders : OverlayRoute
@@ -121,7 +121,6 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        runCatching { Checkout.preload(applicationContext) }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -226,7 +225,7 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                     put("max_count", 2)
                 })
                 put("theme", JSONObject().apply {
-                    put("color", "#1D4ED8")
+                    put("color", "#FF5E1A")
                 })
                 put("prefill", JSONObject().apply {
                     if (order.driverEmail.isNotBlank()) put("email", order.driverEmail)
@@ -412,20 +411,24 @@ private fun SchoolAutoShell(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (overlay is OverlayRoute.None) {
-                val navItems = remember(s) {
+                val dueBadgeCount = remember(currentMonthLedger) {
+                    currentMonthLedger.count { it.totalDuePaise > 0L && it.isOverdue }
+                        .takeIf { it > 0 } ?: currentMonthLedger.count { it.totalDuePaise > 0L }
+                }
+                val navItems = remember(s, dueBadgeCount) {
                     MainTab.entries.map { tab ->
                         val label = when (tab) {
                             MainTab.HOME -> s.navHome
-                            MainTab.ATTENDANCE -> s.navAttendance
-                            MainTab.FEES -> s.navFees
                             MainTab.STUDENTS -> s.navStudents
+                            MainTab.FEES -> s.navFees
                             MainTab.MORE -> s.navMore
                         }
                         BottomNavItemData(
                             tag = tab.tag,
                             label = label,
                             selectedIcon = tab.selectedIcon,
-                            unselectedIcon = tab.unselectedIcon
+                            unselectedIcon = tab.unselectedIcon,
+                            badgeCount = if (tab == MainTab.FEES) dueBadgeCount else 0
                         )
                     }
                 }
@@ -456,18 +459,45 @@ private fun SchoolAutoShell(
                     if (reduced) {
                         fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     } else if (targetState !is OverlayRoute.None) {
-                        (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                            slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 18 }) togetherWith
-                            fadeOut(tween(180, easing = FastOutSlowInEasing))
+                        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(250, easing = FastOutSlowInEasing)) { it / 20 }) togetherWith
+                            fadeOut(tween(150, easing = FastOutSlowInEasing))
                     } else {
-                        fadeIn(tween(250, easing = FastOutSlowInEasing)) togetherWith
-                            (fadeOut(tween(220, easing = FastOutSlowInEasing)) +
-                                slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 20 })
+                        fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
+                            (fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 24 })
                     }
                 },
                 label = "overlayTransition"
             ) { active ->
             when (active) {
+                OverlayRoute.Attendance -> AttendanceScreen(
+                    students = students,
+                    schools = schools,
+                    attendance = attendance,
+                    holidays = holidays,
+                    selectedDate = selectedDate,
+                    selectedTrip = selectedTrip,
+                    lastUndo = lastUndo,
+                    subscriptionEval = subEval,
+                    onSelectDate = vm::selectDate,
+                    onSelectTrip = vm::selectTrip,
+                    onMark = vm::markAttendance,
+                    onMarkAllPresent = vm::markAllPresent,
+                    onUndo = vm::undoLastAttendance,
+                    onAddHoliday = vm::addHoliday,
+                    onRemoveHoliday = vm::removeHoliday,
+                    onOpenStudentDetail = { id -> overlay = OverlayRoute.StudentDetail(id) },
+                    onAddStudent = {
+                        openAddStudentSignal = true
+                        overlay = OverlayRoute.None
+                        currentTab = MainTab.STUDENTS
+                    },
+                    onOpenSubscription = { overlay = OverlayRoute.Subscription },
+                    guardians = guardians,
+                    onDismissUndo = vm::dismissUndoAttendance,
+                    onBack = { overlay = OverlayRoute.None }
+                )
                 is OverlayRoute.StudentDetail -> StudentDetailScreen(
                     studentId = active.studentId,
                     viewModel = vm,
@@ -659,11 +689,8 @@ private fun SchoolAutoShell(
                             if (reduced) {
                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             } else {
-                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 14 * dir }) togetherWith
-                                    (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                                        slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { -it / 16 * dir })
+                                fadeIn(tween(200, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(120, easing = FastOutSlowInEasing))
                             }
                         },
                         label = "tabTransition"
@@ -684,7 +711,7 @@ private fun SchoolAutoShell(
                             onSaveProfile = { n, p, v, u -> vm.saveDriverProfile(n, p, v, u, silent = false) },
                             onOpenTrip = { trip ->
                                 vm.selectTrip(trip)
-                                currentTab = MainTab.ATTENDANCE
+                                overlay = OverlayRoute.Attendance
                             },
                             onOpenFees = { currentTab = MainTab.FEES },
                             onOpenReminders = { overlay = OverlayRoute.Reminders },
@@ -717,31 +744,6 @@ private fun SchoolAutoShell(
                             activePlanName = entitlements.planName,
                             announcementText = if (planConfig.announcementActive) planConfig.announcementText else "",
                             hasPendingSubscriptionPayment = hasPendingSubPayment
-                        )
-                        MainTab.ATTENDANCE -> AttendanceScreen(
-                            students = students,
-                            schools = schools,
-                            attendance = attendance,
-                            holidays = holidays,
-                            selectedDate = selectedDate,
-                            selectedTrip = selectedTrip,
-                            lastUndo = lastUndo,
-                            subscriptionEval = subEval,
-                            onSelectDate = vm::selectDate,
-                            onSelectTrip = vm::selectTrip,
-                            onMark = vm::markAttendance,
-                            onMarkAllPresent = vm::markAllPresent,
-                            onUndo = vm::undoLastAttendance,
-                            onAddHoliday = vm::addHoliday,
-                            onRemoveHoliday = vm::removeHoliday,
-                            onOpenStudentDetail = { id -> overlay = OverlayRoute.StudentDetail(id) },
-                            onAddStudent = {
-                                openAddStudentSignal = true
-                                currentTab = MainTab.STUDENTS
-                            },
-                            onOpenSubscription = { overlay = OverlayRoute.Subscription },
-                            guardians = guardians,
-                            onDismissUndo = vm::dismissUndoAttendance
                         )
                         MainTab.FEES -> FeesScreen(
                             driver = driver,
@@ -794,7 +796,8 @@ private fun SchoolAutoShell(
                                 stopCoords = prefs.stopCoords,
                                 defaultBillingMode = prefs.billingCycleMode,
                                 onAddCustomClass = vm::addDriverCustomClass,
-                                onAddCustomLocation = vm::addDriverCustomLocation
+                                onAddCustomLocation = vm::addDriverCustomLocation,
+                                currentMonthLedger = currentMonthLedger
                             )
                         }
                         MainTab.MORE -> MoreScreen(
@@ -857,6 +860,7 @@ private fun SchoolAutoShell(
                             supportHours = planConfig.supportHours,
                             privacyPolicyUrl = planConfig.privacyPolicyUrl,
                             termsUrl = planConfig.termsUrl,
+                            onOpenAttendance = { overlay = OverlayRoute.Attendance },
                             referralBonusDays = planConfig.referralBonusDays,
                             hasPendingSubscriptionPayment = hasPendingSubPayment
                         )

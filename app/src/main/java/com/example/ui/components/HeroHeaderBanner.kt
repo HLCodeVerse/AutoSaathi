@@ -66,40 +66,47 @@ fun EditorialTopBar(
     trailing: (@Composable RowScope.() -> Unit)? = null
 ) {
     val c = LocalSchoolAutoColors.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val topBg = if (c.isDark) {
+        Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background))
+    } else {
+        Brush.verticalGradient(listOf(c.warmGlow.copy(alpha = 0.72f), MaterialTheme.colorScheme.background))
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(topBg)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(
-                    start = if (onBack != null) 4.dp else 18.dp,
+                    start = if (onBack != null) 8.dp else 18.dp,
                     end = 14.dp,
                     top = 10.dp,
-                    bottom = 10.dp
+                    bottom = 12.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, c.cardBorder),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                Surface(
+                    onClick = {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        onBack()
+                    },
+                    shape = CircleShape,
+                    color = c.obsidian,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -129,8 +136,7 @@ fun EditorialTopBar(
                     if (!countBadge.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = c.accentSoft,
-                            border = BorderStroke(1.dp, c.accentBorder)
+                            color = c.accent
                         ) {
                             Text(
                                 text = countBadge,
@@ -138,7 +144,7 @@ fun EditorialTopBar(
                                     fontWeight = FontWeight.ExtraBold,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = Color.White,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                             )
                         }
@@ -164,7 +170,7 @@ fun EditorialTopBar(
         }
         HorizontalDivider(
             thickness = 0.8.dp,
-            color = c.cardBorder.copy(alpha = 0.65f)
+            color = c.cardBorder.copy(alpha = 0.55f)
         )
     }
 }

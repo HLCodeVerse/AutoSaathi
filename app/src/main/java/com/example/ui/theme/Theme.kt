@@ -45,16 +45,25 @@ data class SchoolAutoColors(
     val navBarBg: Color,
     val navBarIndicator: Color,
     val navBarActiveContent: Color,
-    val navBarInactiveContent: Color
+    val navBarInactiveContent: Color,
+    val action: Color = EmberOrange,
+    val onAction: Color = Color.White,
+    val emberBright: Color = EmberOrangeBright,
+    val emberDeep: Color = EmberOrangeDeep,
+    val obsidian: Color = ObsidianInk,
+    val obsidianSurface: Color = ObsidianSurface,
+    val warmGlow: Color = WarmTopGlowLight,
+    val violet: Color = SoftViolet,
+    val violetBg: Color = SoftVioletBgLight
 )
 
 val LocalSchoolAutoColors = staticCompositionLocalOf {
     SchoolAutoColors(
         isDark = false,
-        accent = AutoYellow,
-        onAccent = DeepCharcoal,
-        accentSoft = AutoYellowContainerLight,
-        accentBorder = AutoYellow.copy(alpha = 0.45f),
+        accent = EmberOrange,
+        onAccent = Color.White,
+        accentSoft = EmberOrangeSoftLight,
+        accentBorder = EmberOrange.copy(alpha = 0.22f),
         green = PresentPaidGreen,
         greenBg = PresentPaidGreenBgLight,
         red = AbsentDueRed,
@@ -64,13 +73,22 @@ val LocalSchoolAutoColors = staticCompositionLocalOf {
         blue = InfoBlue,
         blueBg = InfoBlueBgLight,
         cardBorder = SoftBorderLight,
-        heroBanner = AutoYellow,
-        heroContent = DeepCharcoal,
-        shadowColor = Color(0x1417191F),
+        heroBanner = ObsidianInk,
+        heroContent = Color.White,
+        shadowColor = Color(0x0D141413),
         navBarBg = CrispCardLight,
-        navBarIndicator = AutoYellow,
-        navBarActiveContent = DeepCharcoal,
-        navBarInactiveContent = TextSecondaryLight
+        navBarIndicator = EmberOrange,
+        navBarActiveContent = EmberOrange,
+        navBarInactiveContent = TextSecondaryLight,
+        action = EmberOrange,
+        onAction = Color.White,
+        emberBright = EmberOrangeBright,
+        emberDeep = EmberOrangeDeep,
+        obsidian = ObsidianInk,
+        obsidianSurface = ObsidianSurface,
+        warmGlow = WarmTopGlowLight,
+        violet = SoftViolet,
+        violetBg = SoftVioletBgLight
     )
 }
 
@@ -81,29 +99,29 @@ val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.ODIA }
 
 private fun buildLightScheme(style: AppThemeStyle): ColorScheme = when (style) {
     AppThemeStyle.CLASSIC_AUTO -> lightColorScheme(
-        primary = AutoYellow,
-        onPrimary = DeepCharcoal,
-        primaryContainer = AutoYellowContainerLight,
-        onPrimaryContainer = DeepCharcoal,
-        secondary = DeepCharcoal,
-        onSecondary = AutoYellow,
-        secondaryContainer = AutoYellow,
-        onSecondaryContainer = DeepCharcoal,
+        primary = EmberOrange,
+        onPrimary = Color.White,
+        primaryContainer = EmberOrangeSoftLight,
+        onPrimaryContainer = EmberOrangeDeep,
+        secondary = ObsidianInk,
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFFEBEAE6),
+        onSecondaryContainer = ObsidianInk,
         tertiary = PresentPaidGreen,
         onTertiary = Color.White,
         background = WarmWhiteBg,
         onBackground = TextPrimaryLight,
         surface = CrispCardLight,
         onSurface = TextPrimaryLight,
-        surfaceVariant = Color(0xFFF1EDE4),
+        surfaceVariant = Color(0xFFF0EFEA),
         onSurfaceVariant = TextSecondaryLight,
         surfaceContainerLowest = CrispCardLight,
         surfaceContainerLow = CrispCardLight,
         surfaceContainer = CrispCardLight,
-        surfaceContainerHigh = Color(0xFFF6F3EC),
-        surfaceContainerHighest = Color(0xFFEDE8DC),
+        surfaceContainerHigh = Color(0xFFF2F1EC),
+        surfaceContainerHighest = Color(0xFFE8E7E1),
         outline = SoftBorderLight,
-        outlineVariant = Color(0xFFEEE9DD),
+        outlineVariant = DividerLight,
         error = AbsentDueRed,
         onError = Color.White,
         errorContainer = AbsentDueRedBgLight,
@@ -114,25 +132,25 @@ private fun buildLightScheme(style: AppThemeStyle): ColorScheme = when (style) {
         onPrimary = Color.White,
         primaryContainer = EmeraldContainerLight,
         onPrimaryContainer = Color(0xFF064E3B),
-        secondary = DeepCharcoal,
+        secondary = ObsidianInk,
         onSecondary = Color.White,
         secondaryContainer = EmeraldContainerLight,
         onSecondaryContainer = Color(0xFF064E3B),
         tertiary = InfoBlue,
         onTertiary = Color.White,
-        background = Color(0xFFF5FAF7),
+        background = Color(0xFFF5F9F7),
         onBackground = TextPrimaryLight,
         surface = CrispCardLight,
         onSurface = TextPrimaryLight,
-        surfaceVariant = Color(0xFFE9F3ED),
+        surfaceVariant = Color(0xFFEAF2EE),
         onSurfaceVariant = TextSecondaryLight,
         surfaceContainerLowest = CrispCardLight,
         surfaceContainerLow = CrispCardLight,
         surfaceContainer = CrispCardLight,
-        surfaceContainerHigh = Color(0xFFEDF6F1),
-        surfaceContainerHighest = Color(0xFFE1EFE7),
-        outline = Color(0xFFD1E5DA),
-        outlineVariant = Color(0xFFE0EEE6),
+        surfaceContainerHigh = Color(0xFFEDF5F1),
+        surfaceContainerHighest = Color(0xFFE1ECE7),
+        outline = Color(0xFFD5E4DC),
+        outlineVariant = Color(0xFFE4EEE9),
         error = AbsentDueRed,
         onError = Color.White,
         errorContainer = AbsentDueRedBgLight,
@@ -143,54 +161,54 @@ private fun buildLightScheme(style: AppThemeStyle): ColorScheme = when (style) {
         onPrimary = Color.White,
         primaryContainer = IndigoContainerLight,
         onPrimaryContainer = Color(0xFF1E3A8A),
-        secondary = DeepCharcoal,
+        secondary = ObsidianInk,
         onSecondary = Color.White,
         secondaryContainer = IndigoContainerLight,
         onSecondaryContainer = Color(0xFF1E3A8A),
         tertiary = PresentPaidGreen,
         onTertiary = Color.White,
-        background = Color(0xFFF5F8FD),
+        background = Color(0xFFF5F7FC),
         onBackground = TextPrimaryLight,
         surface = CrispCardLight,
         onSurface = TextPrimaryLight,
-        surfaceVariant = Color(0xFFEBF0FA),
+        surfaceVariant = Color(0xFFECEFF8),
         onSurfaceVariant = TextSecondaryLight,
         surfaceContainerLowest = CrispCardLight,
         surfaceContainerLow = CrispCardLight,
         surfaceContainer = CrispCardLight,
-        surfaceContainerHigh = Color(0xFFEDF2FC),
-        surfaceContainerHighest = Color(0xFFE1E9F8),
-        outline = Color(0xFFD5E0F5),
-        outlineVariant = Color(0xFFE4EBF8),
+        surfaceContainerHigh = Color(0xFFEDF1FA),
+        surfaceContainerHighest = Color(0xFFE1E8F6),
+        outline = Color(0xFFD8E0F2),
+        outlineVariant = Color(0xFFE6ECF7),
         error = AbsentDueRed,
         onError = Color.White,
         errorContainer = AbsentDueRedBgLight,
         onErrorContainer = AbsentDueRed
     )
     AppThemeStyle.SUNSET_SAFFRON -> lightColorScheme(
-        primary = SaffronPrimary,
+        primary = EmberOrange,
         onPrimary = Color.White,
-        primaryContainer = SaffronContainerLight,
-        onPrimaryContainer = Color(0xFF7C2D12),
-        secondary = DeepCharcoal,
+        primaryContainer = EmberOrangeSoftLight,
+        onPrimaryContainer = EmberOrangeDeep,
+        secondary = ObsidianInk,
         onSecondary = Color.White,
-        secondaryContainer = SaffronContainerLight,
-        onSecondaryContainer = Color(0xFF7C2D12),
+        secondaryContainer = Color(0xFFEBEAE6),
+        onSecondaryContainer = ObsidianInk,
         tertiary = PresentPaidGreen,
         onTertiary = Color.White,
-        background = Color(0xFFFFF9F4),
+        background = Color(0xFFFBF8F4),
         onBackground = TextPrimaryLight,
         surface = CrispCardLight,
         onSurface = TextPrimaryLight,
-        surfaceVariant = Color(0xFFF9EFE5),
+        surfaceVariant = Color(0xFFF6EFE7),
         onSurfaceVariant = TextSecondaryLight,
         surfaceContainerLowest = CrispCardLight,
         surfaceContainerLow = CrispCardLight,
         surfaceContainer = CrispCardLight,
-        surfaceContainerHigh = Color(0xFFFDF2E7),
-        surfaceContainerHighest = Color(0xFFF6E7D7),
-        outline = Color(0xFFEBDDD0),
-        outlineVariant = Color(0xFFF2E6DA),
+        surfaceContainerHigh = Color(0xFFF9F1E8),
+        surfaceContainerHighest = Color(0xFFF2E6D9),
+        outline = Color(0xFFECE2D7),
+        outlineVariant = Color(0xFFF3ECE4),
         error = AbsentDueRed,
         onError = Color.White,
         errorContainer = AbsentDueRedBgLight,
@@ -199,17 +217,17 @@ private fun buildLightScheme(style: AppThemeStyle): ColorScheme = when (style) {
 }
 
 private fun buildDarkScheme(style: AppThemeStyle): ColorScheme = when (style) {
-    AppThemeStyle.CLASSIC_AUTO -> darkColorScheme(
-        primary = AutoYellow,
-        onPrimary = DeepCharcoal,
-        primaryContainer = AutoYellowContainerDark,
-        onPrimaryContainer = AutoYellow,
-        secondary = TextPrimaryDark,
-        onSecondary = DeepCharcoal,
-        secondaryContainer = AutoYellow,
-        onSecondaryContainer = DeepCharcoal,
+    AppThemeStyle.CLASSIC_AUTO, AppThemeStyle.SUNSET_SAFFRON -> darkColorScheme(
+        primary = EmberOrangeDarkPrimary,
+        onPrimary = ObsidianInk,
+        primaryContainer = EmberOrangeSoftDark,
+        onPrimaryContainer = Color(0xFFFFD0B5),
+        secondary = Color(0xFFF5F4F0),
+        onSecondary = ObsidianInk,
+        secondaryContainer = Color(0xFF282824),
+        onSecondaryContainer = Color(0xFFF5F4F0),
         tertiary = PresentPaidGreenDarkText,
-        onTertiary = DeepCharcoal,
+        onTertiary = ObsidianInk,
         background = CharcoalBgDark,
         onBackground = TextPrimaryDark,
         surface = CharcoalSurfaceDark,
@@ -220,11 +238,11 @@ private fun buildDarkScheme(style: AppThemeStyle): ColorScheme = when (style) {
         surfaceContainerLow = CharcoalSurfaceDark,
         surfaceContainer = CharcoalSurfaceDark,
         surfaceContainerHigh = CharcoalElevatedDark,
-        surfaceContainerHighest = Color(0xFF2D323D),
+        surfaceContainerHighest = Color(0xFF2F2F2B),
         outline = SoftBorderDark,
-        outlineVariant = Color(0xFF252A33),
+        outlineVariant = Color(0xFF242421),
         error = AbsentDueRedDarkText,
-        onError = DeepCharcoal,
+        onError = ObsidianInk,
         errorContainer = AbsentDueRedBgDark,
         onErrorContainer = AbsentDueRedDarkText
     )
@@ -234,26 +252,26 @@ private fun buildDarkScheme(style: AppThemeStyle): ColorScheme = when (style) {
         primaryContainer = EmeraldContainerDark,
         onPrimaryContainer = Color(0xFFA7F3D0),
         secondary = TextPrimaryDark,
-        onSecondary = DeepCharcoal,
+        onSecondary = ObsidianInk,
         secondaryContainer = EmeraldDarkPrimary,
         onSecondaryContainer = Color(0xFF022C22),
         tertiary = InfoBlueDarkText,
-        onTertiary = DeepCharcoal,
-        background = Color(0xFF0E1512),
+        onTertiary = ObsidianInk,
+        background = Color(0xFF0E1412),
         onBackground = TextPrimaryDark,
-        surface = Color(0xFF15201B),
+        surface = Color(0xFF151E1B),
         onSurface = TextPrimaryDark,
-        surfaceVariant = Color(0xFF1F2D27),
+        surfaceVariant = Color(0xFF1F2B26),
         onSurfaceVariant = TextSecondaryDark,
-        surfaceContainerLowest = Color(0xFF0E1512),
-        surfaceContainerLow = Color(0xFF15201B),
-        surfaceContainer = Color(0xFF15201B),
-        surfaceContainerHigh = Color(0xFF1F2D27),
-        surfaceContainerHighest = Color(0xFF283931),
-        outline = Color(0xFF2C4239),
-        outlineVariant = Color(0xFF22332C),
+        surfaceContainerLowest = Color(0xFF0E1412),
+        surfaceContainerLow = Color(0xFF151E1B),
+        surfaceContainer = Color(0xFF151E1B),
+        surfaceContainerHigh = Color(0xFF1F2B26),
+        surfaceContainerHighest = Color(0xFF283630),
+        outline = Color(0xFF2B3E36),
+        outlineVariant = Color(0xFF21302A),
         error = AbsentDueRedDarkText,
-        onError = DeepCharcoal,
+        onError = ObsidianInk,
         errorContainer = AbsentDueRedBgDark,
         onErrorContainer = AbsentDueRedDarkText
     )
@@ -263,84 +281,41 @@ private fun buildDarkScheme(style: AppThemeStyle): ColorScheme = when (style) {
         primaryContainer = IndigoContainerDark,
         onPrimaryContainer = Color(0xFFDBEAFE),
         secondary = TextPrimaryDark,
-        onSecondary = DeepCharcoal,
+        onSecondary = ObsidianInk,
         secondaryContainer = IndigoDarkPrimary,
         onSecondaryContainer = Color(0xFF0F1F47),
         tertiary = PresentPaidGreenDarkText,
-        onTertiary = DeepCharcoal,
-        background = Color(0xFF0F141D),
+        onTertiary = ObsidianInk,
+        background = Color(0xFF0E121A),
         onBackground = TextPrimaryDark,
-        surface = Color(0xFF171E2B),
+        surface = Color(0xFF151B26),
         onSurface = TextPrimaryDark,
-        surfaceVariant = Color(0xFF222C3E),
+        surfaceVariant = Color(0xFF20293A),
         onSurfaceVariant = TextSecondaryDark,
-        surfaceContainerLowest = Color(0xFF0F141D),
-        surfaceContainerLow = Color(0xFF171E2B),
-        surfaceContainer = Color(0xFF171E2B),
-        surfaceContainerHigh = Color(0xFF222C3E),
-        surfaceContainerHighest = Color(0xFF2B374D),
-        outline = Color(0xFF313F58),
-        outlineVariant = Color(0xFF253044),
+        surfaceContainerLowest = Color(0xFF0E121A),
+        surfaceContainerLow = Color(0xFF151B26),
+        surfaceContainer = Color(0xFF151B26),
+        surfaceContainerHigh = Color(0xFF20293A),
+        surfaceContainerHighest = Color(0xFF29354B),
+        outline = Color(0xFF2F3C54),
+        outlineVariant = Color(0xFF232D40),
         error = AbsentDueRedDarkText,
-        onError = DeepCharcoal,
-        errorContainer = AbsentDueRedBgDark,
-        onErrorContainer = AbsentDueRedDarkText
-    )
-    AppThemeStyle.SUNSET_SAFFRON -> darkColorScheme(
-        primary = SaffronDarkPrimary,
-        onPrimary = Color(0xFF431407),
-        primaryContainer = SaffronContainerDark,
-        onPrimaryContainer = Color(0xFFFFEDD5),
-        secondary = TextPrimaryDark,
-        onSecondary = DeepCharcoal,
-        secondaryContainer = SaffronDarkPrimary,
-        onSecondaryContainer = Color(0xFF431407),
-        tertiary = PresentPaidGreenDarkText,
-        onTertiary = DeepCharcoal,
-        background = Color(0xFF16110D),
-        onBackground = TextPrimaryDark,
-        surface = Color(0xFF201812),
-        onSurface = TextPrimaryDark,
-        surfaceVariant = Color(0xFF2E231A),
-        onSurfaceVariant = TextSecondaryDark,
-        surfaceContainerLowest = Color(0xFF16110D),
-        surfaceContainerLow = Color(0xFF201812),
-        surfaceContainer = Color(0xFF201812),
-        surfaceContainerHigh = Color(0xFF2E231A),
-        surfaceContainerHighest = Color(0xFF392B21),
-        outline = Color(0xFF47372B),
-        outlineVariant = Color(0xFF35281F),
-        error = AbsentDueRedDarkText,
-        onError = DeepCharcoal,
+        onError = ObsidianInk,
         errorContainer = AbsentDueRedBgDark,
         onErrorContainer = AbsentDueRedDarkText
     )
 }
 
-private fun buildShapes(cardStyle: CardStyle): Shapes = when (cardStyle) {
-    CardStyle.SOFT_ROUNDED -> Shapes(
-        small = RoundedCornerShape(14.dp),
-        medium = RoundedCornerShape(20.dp),
-        large = RoundedCornerShape(24.dp),
-        extraLarge = RoundedCornerShape(28.dp)
-    )
-    CardStyle.CRISP_OUTLINED -> Shapes(
-        small = RoundedCornerShape(10.dp),
-        medium = RoundedCornerShape(14.dp),
-        large = RoundedCornerShape(18.dp),
-        extraLarge = RoundedCornerShape(24.dp)
-    )
-    CardStyle.ELEVATED_MODERN -> Shapes(
-        small = RoundedCornerShape(14.dp),
-        medium = RoundedCornerShape(20.dp),
-        large = RoundedCornerShape(24.dp),
-        extraLarge = RoundedCornerShape(28.dp)
-    )
-}
+private fun buildShapes(cardStyle: CardStyle): Shapes = Shapes(
+    small = RoundedCornerShape(10.dp),   // Inputs
+    medium = RoundedCornerShape(18.dp),  // Cards
+    large = RoundedCornerShape(28.dp),   // Bottom sheets
+    extraLarge = RoundedCornerShape(28.dp)
+)
 
 @Composable
 fun SchoolAutoTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     themeStyle: AppThemeStyle = AppThemeStyle.CLASSIC_AUTO,
     cardStyle: CardStyle = CardStyle.SOFT_ROUNDED,
     soundEnabled: Boolean = true,
@@ -356,33 +331,27 @@ fun SchoolAutoTheme(
     val scheme = if (darkTheme) buildDarkScheme(themeStyle) else buildLightScheme(themeStyle)
 
     val heroBannerLight = when (themeStyle) {
-        AppThemeStyle.CLASSIC_AUTO -> AutoYellow
-        AppThemeStyle.EMERALD_MINT -> EmeraldPrimary
-        AppThemeStyle.ROYAL_INDIGO -> IndigoPrimary
-        AppThemeStyle.SUNSET_SAFFRON -> SaffronPrimary
-    }
-    val heroContentLight = when (themeStyle) {
-        AppThemeStyle.CLASSIC_AUTO -> DeepCharcoal
-        else -> Color.White
+        AppThemeStyle.CLASSIC_AUTO, AppThemeStyle.SUNSET_SAFFRON -> ObsidianInk
+        AppThemeStyle.EMERALD_MINT -> Color(0xFF0D231C)
+        AppThemeStyle.ROYAL_INDIGO -> Color(0xFF0F1B33)
     }
     val heroBannerDark = when (themeStyle) {
-        AppThemeStyle.CLASSIC_AUTO -> AutoYellow
-        AppThemeStyle.EMERALD_MINT -> Color(0xFF142D23)
-        AppThemeStyle.ROYAL_INDIGO -> Color(0xFF162447)
-        AppThemeStyle.SUNSET_SAFFRON -> Color(0xFF2D1B10)
+        AppThemeStyle.CLASSIC_AUTO, AppThemeStyle.SUNSET_SAFFRON -> Color(0xFF171715)
+        AppThemeStyle.EMERALD_MINT -> Color(0xFF10241E)
+        AppThemeStyle.ROYAL_INDIGO -> Color(0xFF131D30)
     }
-    val heroContentDark = when (themeStyle) {
-        AppThemeStyle.CLASSIC_AUTO -> DeepCharcoal // Always dark text on yellow
-        AppThemeStyle.EMERALD_MINT -> EmeraldDarkPrimary
-        AppThemeStyle.ROYAL_INDIGO -> IndigoDarkPrimary
-        AppThemeStyle.SUNSET_SAFFRON -> SaffronDarkPrimary
+    val emberPair = when (themeStyle) {
+        AppThemeStyle.CLASSIC_AUTO, AppThemeStyle.SUNSET_SAFFRON -> EmberOrangeBright to EmberOrangeDeep
+        AppThemeStyle.EMERALD_MINT -> Color(0xFF18B884) to Color(0xFF0B5C41)
+        AppThemeStyle.ROYAL_INDIGO -> Color(0xFF4F82FF) to Color(0xFF183FB3)
     }
+
     val borderLight = when (cardStyle) {
-        CardStyle.CRISP_OUTLINED -> Color(0xFFD6CFC0)
+        CardStyle.CRISP_OUTLINED -> Color(0xFFDAD8D2)
         else -> SoftBorderLight
     }
     val borderDark = when (cardStyle) {
-        CardStyle.CRISP_OUTLINED -> Color(0xFF3E4552)
+        CardStyle.CRISP_OUTLINED -> Color(0xFF3A3A36)
         else -> SoftBorderDark
     }
 
@@ -392,7 +361,7 @@ fun SchoolAutoTheme(
             accent = scheme.primary,
             onAccent = scheme.onPrimary,
             accentSoft = scheme.primaryContainer,
-            accentBorder = scheme.primary.copy(alpha = 0.45f),
+            accentBorder = scheme.primary.copy(alpha = 0.35f),
             green = PresentPaidGreenDarkText,
             greenBg = PresentPaidGreenBgDark,
             red = AbsentDueRedDarkText,
@@ -403,20 +372,29 @@ fun SchoolAutoTheme(
             blueBg = InfoBlueBgDark,
             cardBorder = borderDark,
             heroBanner = heroBannerDark,
-            heroContent = heroContentDark,
-            shadowColor = Color(0x33000000),
-            navBarBg = scheme.surface,
+            heroContent = Color.White,
+            shadowColor = Color(0x40000000),
+            navBarBg = Color(0xFF141413),
             navBarIndicator = scheme.primary,
-            navBarActiveContent = scheme.onPrimary,
-            navBarInactiveContent = scheme.onSurfaceVariant
+            navBarActiveContent = scheme.primary,
+            navBarInactiveContent = scheme.onSurfaceVariant,
+            action = scheme.primary,
+            onAction = Color(0xFF141413),
+            emberBright = emberPair.first,
+            emberDeep = emberPair.second,
+            obsidian = Color(0xFF141413),
+            obsidianSurface = Color(0xFF21211E),
+            warmGlow = Color(0xFF1E1713),
+            violet = Color(0xFFA78BFA),
+            violetBg = SoftVioletBgDark
         )
     } else {
         SchoolAutoColors(
             isDark = false,
             accent = scheme.primary,
-            onAccent = scheme.onPrimary,
+            onAccent = Color.White,
             accentSoft = scheme.primaryContainer,
-            accentBorder = scheme.primary.copy(alpha = 0.40f),
+            accentBorder = scheme.primary.copy(alpha = 0.22f),
             green = PresentPaidGreen,
             greenBg = PresentPaidGreenBgLight,
             red = AbsentDueRed,
@@ -427,16 +405,24 @@ fun SchoolAutoTheme(
             blueBg = InfoBlueBgLight,
             cardBorder = borderLight,
             heroBanner = heroBannerLight,
-            heroContent = heroContentLight,
-            shadowColor = Color(0x1417191F),
+            heroContent = Color.White,
+            shadowColor = Color(0x0D141413),
             navBarBg = CrispCardLight,
             navBarIndicator = scheme.primary,
-            navBarActiveContent = scheme.onPrimary,
-            navBarInactiveContent = TextSecondaryLight
+            navBarActiveContent = scheme.primary,
+            navBarInactiveContent = TextSecondaryLight,
+            action = scheme.primary,
+            onAction = Color.White,
+            emberBright = emberPair.first,
+            emberDeep = emberPair.second,
+            obsidian = ObsidianInk,
+            obsidianSurface = ObsidianSurface,
+            warmGlow = WarmTopGlowLight,
+            violet = SoftViolet,
+            violetBg = SoftVioletBgLight
         )
     }
 
-    // Keep system status bar & navigation bar icons (clock, battery, network) legible on every theme
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -464,10 +450,6 @@ fun SchoolAutoTheme(
     }
 }
 
-/**
- * Temporarily overrides status/navigation bar icon brightness for full-bleed dark-hero screens
- * (such as the native Login screen) and restores theme defaults when leaving.
- */
 @Composable
 fun OverrideSystemBarIcons(
     darkStatusIcons: Boolean,

@@ -61,45 +61,17 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
 /**
- * Staggered fade + slide-up entrance for list items and dashboard sections.
- * Respects the driver's Reduced Motion setting.
+ * Instant, delay-free wrapper kept for compatibility across screens.
+ * Spec forbids artificial staggered delays that make the app feel slow.
  */
 @Composable
 fun StaggeredReveal(
     index: Int,
     modifier: Modifier = Modifier,
-    baseDelayMs: Int = 45,
+    baseDelayMs: Int = 0,
     content: @Composable () -> Unit
 ) {
-    val reduced = LocalReducedMotion.current
-    var visible by remember { mutableStateOf(reduced) }
-    val clampedDelay = (index.coerceAtMost(8)) * baseDelayMs
-
-    LaunchedEffect(reduced) {
-        if (reduced) {
-            visible = true
-        } else {
-            if (clampedDelay > 0) delay(clampedDelay.toLong())
-            visible = true
-        }
-    }
-
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier,
-        enter = if (reduced) {
-            fadeIn(tween(0))
-        } else {
-            fadeIn(animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)) +
-                slideInVertically(
-                    animationSpec = spring(
-                        dampingRatio = 0.78f,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    initialOffsetY = { it / 4 }
-                )
-        }
-    ) {
+    Box(modifier = modifier) {
         content()
     }
 }
@@ -158,47 +130,38 @@ fun AnimatedMoneyText(
 }
 
 /**
- * Tactile spring-bouncy Surface card for primary touch targets.
+ * Tactile Surface card with 12dp default radius and crisp 100ms scale-to-0.97 press feedback.
  */
 @Composable
 fun BouncyCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(12.dp),
     containerColor: Color = MaterialTheme.colorScheme.surface,
     border: BorderStroke? = null,
     shadowElevation: Dp = 0.dp,
-    pressedScale: Float = 0.965f,
+    pressedScale: Float = 0.97f,
     content: @Composable BoxScope.() -> Unit
 ) {
     val reduced = LocalReducedMotion.current
     val cardStyle = LocalCardStyle.current
-    val effectiveShape = when {
-        shape != RoundedCornerShape(22.dp) -> shape
-        cardStyle == CardStyle.CRISP_OUTLINED -> RoundedCornerShape(12.dp)
-        cardStyle == CardStyle.ELEVATED_MODERN -> RoundedCornerShape(20.dp)
-        else -> shape
-    }
     val effectiveBorder = when {
         border != null -> border
-        cardStyle == CardStyle.CRISP_OUTLINED -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline)
-        else -> null
+        cardStyle == CardStyle.CRISP_OUTLINED -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     }
     val effectiveElevation = when {
         shadowElevation > 0.dp -> shadowElevation
-        cardStyle == CardStyle.ELEVATED_MODERN -> 4.dp
+        cardStyle == CardStyle.ELEVATED_MODERN -> 2.dp
         else -> 0.dp
     }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "bouncyCardScale"
+        animationSpec = tween(durationMillis = if (reduced) 0 else 100, easing = FastOutSlowInEasing),
+        label = "cardPressScale"
     )
 
     Surface(
@@ -207,14 +170,14 @@ fun BouncyCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(effectiveShape)
+            .clip(shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
                 enabled = enabled,
                 onClick = onClick
             ),
-        shape = effectiveShape,
+        shape = shape,
         color = containerColor,
         border = effectiveBorder,
         shadowElevation = effectiveElevation
@@ -332,7 +295,7 @@ fun AnimatedLinearProgressBar(
     val reduced = LocalReducedMotion.current
     val animFraction by animateFloatAsState(
         targetValue = fraction.coerceIn(0f, 1f),
-        animationSpec = if (reduced) tween(0) else spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+        animationSpec = tween(durationMillis = if (reduced) 0 else 400, easing = FastOutSlowInEasing),
         label = "linearFill"
     )
     Canvas(
@@ -588,3 +551,158 @@ fun PercentPill(
         )
     }
 }
+
+/**
+ * Payment success checkmark that draws itself once over 500ms.
+ */
+@Composable
+fun ReceiptTickMark(
+    tint: Color,
+    bgColor: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 72.dp
+) {
+    val reduced = LocalReducedMotion.current
+    var started by remember { mutableStateOf(reduced) }
+    LaunchedEffect(Unit) { started = true }
+    val progress by animateFloatAsState(
+        targetValue = if (started) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reduced) 0 else 500, easing = FastOutSlowInEasing),
+        label = "receiptTickDraw"
+    )
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(size * 0.52f)) {
+            val w = this.size.width
+            val h = this.size.height
+            val p1 = Offset(w * 0.14f, h * 0.54f)
+            val p2 = Offset(w * 0.40f, h * 0.78f)
+            val p3 = Offset(w * 0.88f, h * 0.24f)
+
+            val stroke = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+            val path = Path().apply {
+                if (progress <= 0.45f) {
+                    val seg = (progress / 0.45f).coerceIn(0f, 1f)
+                    moveTo(p1.x, p1.y)
+                    lineTo(p1.x + (p2.x - p1.x) * seg, p1.y + (p2.y - p1.y) * seg)
+                } else {
+                    val seg = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                    moveTo(p1.x, p1.y)
+                    lineTo(p2.x, p2.y)
+                    lineTo(p2.x + (p3.x - p2.x) * seg, p2.y + (p3.y - p2.y) * seg)
+                }
+            }
+            if (progress > 0.01f) {
+                drawPath(path, color = tint, style = stroke)
+            }
+        }
+    }
+}
+
+/**
+ * Slow skeleton shimmer block for first load / restore only.
+ */
+@Composable
+fun ShimmerSkeletonBlock(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(12.dp)
+) {
+    val reduced = LocalReducedMotion.current
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    val highlight = MaterialTheme.colorScheme.surface
+    val alpha = if (reduced) {
+        0.7f
+    } else {
+        val transition = rememberInfiniteTransition(label = "slowShimmer")
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.92f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "shimmerAlpha"
+        ).value
+    }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(androidx.compose.ui.graphics.lerp(base, highlight, alpha))
+    )
+}
+
+/**
+ * Shows skeleton only after a 200ms loading delay and keeps it visible for at least 400ms
+ * to avoid harsh flicker on fast cached Room loads.
+ */
+@Composable
+fun DelayedSkeletonGate(
+    isLoading: Boolean,
+    skeleton: @Composable () -> Unit,
+    content: @Composable () -> Unit
+) {
+    var showSkeleton by remember { mutableStateOf(false) }
+    var shownAtMs by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(isLoading) {
+        if (isLoading) {
+            delay(200L)
+            shownAtMs = System.currentTimeMillis()
+            showSkeleton = true
+        } else if (showSkeleton) {
+            val elapsed = System.currentTimeMillis() - shownAtMs
+            val remaining = (400L - elapsed).coerceAtLeast(0L)
+            if (remaining > 0L) delay(remaining)
+            showSkeleton = false
+        }
+    }
+
+    if (showSkeleton) skeleton() else content()
+}
+
+/**
+ * Subtle non-blocking chip indicating offline or local-only save state.
+ */
+@Composable
+fun SavedOnPhoneChip(
+    label: String,
+    isOffline: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = com.example.ui.theme.LocalSchoolAutoColors.current
+    val bg = if (isOffline) c.amberBg else c.greenBg
+    val fg = if (isOffline) c.amber else c.green
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = bg
+    ) {
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(fg)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = fg,
+                maxLines = 1
+            )
+        }
+    }
+}
+

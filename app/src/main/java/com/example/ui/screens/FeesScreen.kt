@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stars
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,21 +87,34 @@ import com.example.domain.UpiQrGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.ui.text.style.TextAlign
 import com.example.ui.components.AnimatedAutoEmptyState
 import com.example.ui.components.AnimatedLinearProgressBar
 import com.example.ui.components.AnimatedMoneyText
 import com.example.ui.components.AutoSaathiCard
 import com.example.ui.components.BigPrimaryButton
-import com.example.ui.components.CheckmarkConfettiOverlay
 import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.PercentPill
-import com.example.ui.components.StaggeredReveal
+import com.example.ui.components.ReceiptTickMark
 import com.example.ui.components.StatusPill
 import com.example.ui.components.SubscriptionReadOnlyBanner
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalStrings
+
+private enum class FeesTab { OVERDUE, DUE, PAID }
+
+private data class ReceiptConfirmation(
+    val invoiceId: String,
+    val studentName: String,
+    val schoolName: String,
+    val periodLabel: String,
+    val amountPaise: Long,
+    val mode: PaymentMode,
+    val paidOn: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,8 +143,8 @@ fun FeesScreen(
     var payTarget by remember { mutableStateOf<InvoiceLedgerRow?>(null) }
     var qrTarget by remember { mutableStateOf<InvoiceLedgerRow?>(null) }
     var deleteTarget by remember { mutableStateOf<PaymentEntity?>(null) }
-    var statusFilter by remember { mutableStateOf<InvoiceStatus?>(null) }
-    var showPaySuccess by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableStateOf(FeesTab.OVERDUE) }
+    var receiptTarget by remember { mutableStateOf<ReceiptConfirmation?>(null) }
 
     val totalCollected = ledger.sumOf { it.paidThisMonthPaise }
     val totalDue = ledger.sumOf { it.totalDuePaise.coerceAtLeast(0L) }
@@ -139,11 +153,20 @@ fun FeesScreen(
     val collectionPercent = (collectionFraction * 100f).toInt()
     val monthLabel = remember(selectedMonth, lang) { MoneyAndDates.formatMonthLabel(selectedMonth, lang) }
 
-    val filteredLedger = remember(ledger, statusFilter) {
-        when (statusFilter) {
-            null -> ledger
-            InvoiceStatus.PAID -> ledger.filter { it.status == InvoiceStatus.PAID || it.status == InvoiceStatus.ADVANCE }
-            else -> ledger.filter { it.status == statusFilter }
+    val overdueRows = remember(ledger) { ledger.filter { it.totalDuePaise > 0L && it.isOverdue } }
+    val dueRows = remember(ledger) { ledger.filter { it.totalDuePaise > 0L && !it.isOverdue } }
+    val paidRows = remember(ledger) { ledger.filter { it.totalDuePaise <= 0L } }
+
+    // Smart initial tab selection if overdue is empty
+    val effectiveTab = remember(activeTab, overdueRows.size, dueRows.size, paidRows.size) {
+        if (activeTab == FeesTab.OVERDUE && overdueRows.isEmpty() && dueRows.isNotEmpty()) FeesTab.DUE
+        else activeTab
+    }
+    val filteredLedger = remember(effectiveTab, overdueRows, dueRows, paidRows) {
+        when (effectiveTab) {
+            FeesTab.OVERDUE -> overdueRows
+            FeesTab.DUE -> dueRows
+            FeesTab.PAID -> paidRows
         }
     }
 
@@ -199,25 +222,24 @@ fun FeesScreen(
                     SubscriptionReadOnlyBanner(eval = subscriptionEval, onOpenSubscription = onOpenSubscription)
                 }
 
-            // Signature Ink-Dark Treasury Card (Month Stepper + Collected/Pending Split + Progress)
+            // Vibrant Ember Orange Summary Card (Month Stepper + Collected/Pending Split + Progress)
             item {
-                StaggeredReveal(index = 0) {
-                    val treasuryDark = if (c.isDark) Color(0xFF1E222B) else Color(0xFF17191F)
-                    val treasuryBottom = if (c.isDark) Color(0xFF13161C) else Color(0xFF232732)
-                    Surface(
-                        shape = RoundedCornerShape(26.dp),
-                        color = treasuryDark,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                        shadowElevation = if (c.isDark) 0.dp else 8.dp,
-                        modifier = Modifier.fillMaxWidth()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(c.emberBright, c.accent, c.emberDeep)
+                            )
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Brush.verticalGradient(listOf(treasuryDark, treasuryBottom)))
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
                             // Inline Month Switcher
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -268,38 +290,44 @@ fun FeesScreen(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(Color(0xFF0E8A4F).copy(alpha = 0.22f))
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = s.collected.uppercase(),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF7BE8B3)
+                                        color = Color.White.copy(alpha = 0.85f)
                                     )
                                     AnimatedMoneyText(
                                         amountPaise = totalCollected,
-                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
                                         color = Color.White
                                     )
                                 }
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(Color(0xFFE5484D).copy(alpha = 0.20f))
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = s.pending.uppercase(),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFFFFA3A3)
+                                        color = Color.White.copy(alpha = 0.88f)
                                     )
                                     AnimatedMoneyText(
                                         amountPaise = totalDue,
-                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
                                         color = Color.White
                                     )
                                 }
@@ -312,8 +340,8 @@ fun FeesScreen(
                                 ) {
                                     AnimatedLinearProgressBar(
                                         fraction = collectionFraction,
-                                        fillColor = if (collectionPercent >= 80) Color(0xFF34D399) else c.accent,
-                                        trackColor = Color.White.copy(alpha = 0.14f),
+                                        fillColor = Color.White,
+                                        trackColor = Color.White.copy(alpha = 0.28f),
                                         height = 8.dp,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -327,7 +355,6 @@ fun FeesScreen(
                                             color = Color.White,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                         )
-                                    }
                                 }
                             }
                         }
@@ -372,43 +399,42 @@ fun FeesScreen(
                 }
             }
 
-            // Filter Chips: All / Unpaid / Partial / Paid
+            // Segmented Tabs: Overdue / Due / Paid
             if (ledger.isNotEmpty()) {
                 item {
-                    val unpaidCount = ledger.count { it.status == InvoiceStatus.UNPAID }
-                    val partialCount = ledger.count { it.status == InvoiceStatus.PARTIAL }
-                    val paidCount = ledger.count { it.status == InvoiceStatus.PAID || it.status == InvoiceStatus.ADVANCE }
-                    LazyRow(
+                    Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        item {
-                            FeeFilterPill(
-                                label = "${s.filterAll} (${ledger.size})",
-                                selected = statusFilter == null,
-                                onClick = { statusFilter = null }
-                            )
-                        }
-                        item {
-                            FeeFilterPill(
-                                label = "${s.unpaid} ($unpaidCount)",
-                                selected = statusFilter == InvoiceStatus.UNPAID,
-                                onClick = { statusFilter = if (statusFilter == InvoiceStatus.UNPAID) null else InvoiceStatus.UNPAID }
-                            )
-                        }
-                        item {
-                            FeeFilterPill(
-                                label = "${s.partial} ($partialCount)",
-                                selected = statusFilter == InvoiceStatus.PARTIAL,
-                                onClick = { statusFilter = if (statusFilter == InvoiceStatus.PARTIAL) null else InvoiceStatus.PARTIAL }
-                            )
-                        }
-                        item {
-                            FeeFilterPill(
-                                label = "${s.paid} ($paidCount)",
-                                selected = statusFilter == InvoiceStatus.PAID,
-                                onClick = { statusFilter = if (statusFilter == InvoiceStatus.PAID) null else InvoiceStatus.PAID }
-                            )
+                        val tabs = listOf(
+                            Triple(FeesTab.OVERDUE, "Overdue (${overdueRows.size})", c.red),
+                            Triple(FeesTab.DUE, "Due (${dueRows.size})", c.amber),
+                            Triple(FeesTab.PAID, "Paid (${paidRows.size})", c.green)
+                        )
+                        tabs.forEach { (tab, label, tint) ->
+                            val selected = effectiveTab == tab
+                            Surface(
+                                onClick = { activeTab = tab },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) tint.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (selected) tint else c.cardBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("fees_tab_${tab.name.lowercase()}")
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -426,52 +452,63 @@ fun FeesScreen(
             } else {
                 itemsIndexed(filteredLedger, key = { _, r -> r.invoiceId }) { idx, row ->
                     val invoicePayments = allPayments.filter { it.invoiceId == row.invoiceId }
-                    val (pillLabel, pillIcon, pillColor, pillBg) = when (row.status) {
-                        InvoiceStatus.PAID -> FeePillMeta(s.paid, Icons.Rounded.CheckCircle, c.green, c.greenBg)
-                        InvoiceStatus.ADVANCE -> FeePillMeta(s.advance, Icons.Rounded.Stars, c.blue, c.blueBg)
-                        InvoiceStatus.PARTIAL -> FeePillMeta(s.partial, Icons.Rounded.Schedule, c.amber, c.amberBg)
-                        InvoiceStatus.UNPAID -> FeePillMeta(s.unpaid, Icons.Rounded.Schedule, c.red, c.redBg)
+                    val (pillLabel, pillIcon, pillColor, pillBg) = when {
+                        row.totalDuePaise > 0L && row.isOverdue -> FeePillMeta("Overdue", Icons.Rounded.ErrorOutline, c.red, c.redBg)
+                        row.status == InvoiceStatus.PAID -> FeePillMeta(s.paid, Icons.Rounded.CheckCircle, c.green, c.greenBg)
+                        row.status == InvoiceStatus.ADVANCE -> FeePillMeta(s.advance, Icons.Rounded.Stars, c.blue, c.blueBg)
+                        row.status == InvoiceStatus.PARTIAL -> FeePillMeta(s.partial, Icons.Rounded.Schedule, c.amber, c.amberBg)
+                        else -> FeePillMeta("Due", Icons.Rounded.Schedule, c.amber, c.amberBg)
                     }
 
-                    StaggeredReveal(index = idx, baseDelayMs = 28) {
-                        AutoSaathiCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    AutoSaathiCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            // Top row: Name + Period | Right-aligned amount + Status pill
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                // Top row: Name + Due amount + Status chip
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = row.studentName,
-                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (row.totalDuePaise > 0L) {
-                                                "${s.totalDue}: ${MoneyAndDates.formatPaise(row.totalDuePaise)}"
-                                            } else {
-                                                "${s.paid}: ${MoneyAndDates.formatPaise(row.paidThisMonthPaise)}"
-                                            },
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = if (row.totalDuePaise > 0L) c.red else c.green
-                                        )
-                                        if (row.billingCycleLabel.isNotBlank()) {
-                                            val modeTag = if (row.billingMode == BillingCycleMode.REGISTRATION_DATE) "Join Date" else "Monthly"
-                                            Text(
-                                                text = "$modeTag • ${row.billingCycleLabel}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = row.studentName,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val periodLine = buildString {
+                                        val modeTag = if (row.billingMode == BillingCycleMode.REGISTRATION_DATE) "Join Date" else "Monthly"
+                                        append(modeTag)
+                                        if (row.billingCycleLabel.isNotBlank()) append(" • ").append(row.billingCycleLabel)
                                     }
+                                    Text(
+                                        text = periodLine,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!row.dueDate.isNullOrBlank() && row.totalDuePaise > 0L) {
+                                        Text(
+                                            text = "Due ${MoneyAndDates.formatDateLabel(row.dueDate, lang)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (row.isOverdue) c.red else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = MoneyAndDates.formatPaise(if (row.totalDuePaise > 0L) row.totalDuePaise else row.paidThisMonthPaise),
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = if (row.isOverdue && row.totalDuePaise > 0L) c.red else if (row.totalDuePaise > 0L) MaterialTheme.colorScheme.onSurface else c.green,
+                                        textAlign = TextAlign.End
+                                    )
                                     StatusPill(
                                         label = pillLabel,
                                         icon = pillIcon,
@@ -479,6 +516,7 @@ fun FeesScreen(
                                         bgColor = pillBg
                                     )
                                 }
+                            }
 
                                 // Collect + WhatsApp + QR buttons
                                 Row(
@@ -612,14 +650,9 @@ fun FeesScreen(
                     }
                 }
             }
-            }
         }
 
-        CheckmarkConfettiOverlay(
-            visible = showPaySuccess,
-            label = s.paymentSuccess,
-            onFinished = { showPaySuccess = false }
-        )
+        // Receipt confirmation opens as a sleek modal sheet after recording payment
     }
 
     // Payment Bottom Sheet with preset amounts, large numeric keypad, Cash / UPI
@@ -633,7 +666,7 @@ fun FeesScreen(
             onDismissRequest = { payTarget = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -764,12 +797,131 @@ fun FeesScreen(
                     containerColor = c.green,
                     contentColor = Color.White,
                     onClick = {
-                        onRecordPayment(target.invoiceId, target.month, parsedPaise, mode, MoneyAndDates.todayIso(), "")
+                        val today = MoneyAndDates.todayIso()
+                        onRecordPayment(target.invoiceId, target.month, parsedPaise, mode, today, "")
                         payTarget = null
-                        showPaySuccess = true
+                        receiptTarget = ReceiptConfirmation(
+                            invoiceId = target.invoiceId,
+                            studentName = target.studentName,
+                            schoolName = target.schoolName,
+                            periodLabel = target.billingCycleLabel.ifBlank { monthLabel },
+                            amountPaise = parsedPaise,
+                            mode = mode,
+                            paidOn = today
+                        )
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                 )
+            }
+        }
+    }
+
+    // Receipt Confirmation Bottom Sheet with 500ms animated tick & Share on WhatsApp CTA
+    receiptTarget?.let { receipt ->
+        val matchedPayment = remember(allPayments, receipt) {
+            allPayments.firstOrNull {
+                it.invoiceId == receipt.invoiceId &&
+                    it.amountPaise == receipt.amountPaise &&
+                    it.paidOn == receipt.paidOn
+            }
+        }
+        val receiptSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { receiptTarget = null },
+            sheetState = receiptSheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ReceiptTickMark(
+                    tint = c.green,
+                    bgColor = c.greenBg,
+                    size = 76.dp
+                )
+                Text(
+                    text = s.paymentSuccess,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = MoneyAndDates.formatPaise(receipt.amountPaise),
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = c.green
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, c.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ReceiptSummaryRow(label = "Student", value = receipt.studentName)
+                        HorizontalDivider(color = c.cardBorder)
+                        ReceiptSummaryRow(label = "Period", value = receipt.periodLabel)
+                        HorizontalDivider(color = c.cardBorder)
+                        ReceiptSummaryRow(label = "Mode", value = receipt.mode.code)
+                        if (matchedPayment != null) {
+                            HorizontalDivider(color = c.cardBorder)
+                            ReceiptSummaryRow(label = "Receipt No.", value = matchedPayment.receiptNo)
+                        }
+                        HorizontalDivider(color = c.cardBorder)
+                        ReceiptSummaryRow(label = "Date", value = receipt.paidOn)
+                    }
+                }
+
+                BigPrimaryButton(
+                    text = "Share on WhatsApp",
+                    icon = Icons.Rounded.Share,
+                    containerColor = c.accent,
+                    contentColor = c.onAccent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("receipt_share_whatsapp_button"),
+                    onClick = {
+                        val rNo = matchedPayment?.receiptNo ?: "RC-${receipt.paidOn.replace("-", "")}"
+                        val uri = ReceiptRenderer.renderReceiptPngUri(
+                            context = context,
+                            receiptNo = rNo,
+                            driverName = driver?.name.orEmpty(),
+                            vehicleNo = driver?.vehicleNo.orEmpty(),
+                            studentName = receipt.studentName,
+                            schoolName = receipt.schoolName,
+                            monthLabel = receipt.periodLabel,
+                            amountPaise = receipt.amountPaise,
+                            mode = receipt.mode.code,
+                            paidOn = receipt.paidOn,
+                            upiId = driver?.upiId.orEmpty(),
+                            customBrandName = customAppName
+                        )
+                        if (uri != null) {
+                            IntentHelpers.shareFile(context, uri, "image/png", s.shareReceipt)
+                        }
+                    }
+                )
+                TextButton(
+                    onClick = { receiptTarget = null },
+                    modifier = Modifier.testTag("receipt_done_button")
+                ) {
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -875,6 +1027,33 @@ fun FeesScreen(
 }
 
 private data class FeePillMeta(val label: String, val icon: ImageVector, val fg: Color, val bg: Color)
+
+@Composable
+private fun ReceiptSummaryRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.padding(start = 12.dp)
+        )
+    }
+}
 
 @Composable
 private fun FeeFilterPill(label: String, selected: Boolean, onClick: () -> Unit) {

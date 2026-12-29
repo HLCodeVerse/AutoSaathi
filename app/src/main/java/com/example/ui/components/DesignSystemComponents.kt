@@ -62,14 +62,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Reusable 24dp soft-shadow surface card following AutoSaathi design system (no heavy borders).
- * Supports optional spring press feedback (scale 0.97).
+ * Reusable 12dp surface card following AutoSaathi design system.
+ * Supports crisp 100ms press feedback (scale 0.97).
  */
 @Composable
 fun AutoSaathiCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = 18.dp,
     border: BorderStroke? = null,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
@@ -78,32 +78,24 @@ fun AutoSaathiCard(
     val c = LocalSchoolAutoColors.current
     val cardStyle = LocalCardStyle.current
     val reduced = LocalReducedMotion.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    val effectiveRadius = when (cardStyle) {
-        CardStyle.CRISP_OUTLINED -> (cornerRadius - 6.dp).coerceAtLeast(12.dp)
-        else -> cornerRadius
-    }
-    val effectiveShape = RoundedCornerShape(effectiveRadius)
+    val effectiveShape = RoundedCornerShape(cornerRadius)
     val effectiveBorder = when {
         border != null -> border
-        cardStyle == CardStyle.CRISP_OUTLINED -> BorderStroke(1.dp, c.cardBorder)
-        else -> null
+        else -> BorderStroke(1.dp, c.cardBorder)
     }
     val effectiveShadow = when {
         c.isDark -> 0.dp
-        cardStyle == CardStyle.ELEVATED_MODERN -> 6.dp
         cardStyle == CardStyle.CRISP_OUTLINED -> 0.dp
-        else -> 3.dp
+        else -> 2.dp
     }
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && onClick != null && !reduced) 0.97f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (pressed && enabled && onClick != null && !reduced) 0.975f else 1f,
+        animationSpec = tween(durationMillis = if (reduced) 0 else 95),
         label = "autoCardScale"
     )
 
@@ -114,7 +106,10 @@ fun AutoSaathiCard(
                 interactionSource = interactionSource,
                 indication = ripple(),
                 enabled = enabled,
-                onClick = onClick
+                onClick = {
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
             )
     } else Modifier
 

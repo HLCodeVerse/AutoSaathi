@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.Map
@@ -99,6 +100,7 @@ import com.example.domain.SyncStatusState
 import com.example.ui.components.AutoSaathiCard
 import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.EditorialTopBar
+import com.example.ui.components.ObsidianPillButton
 import com.example.ui.components.StaggeredReveal
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -150,7 +152,8 @@ fun MoreScreen(
     privacyPolicyUrl: String = "",
     termsUrl: String = "",
     referralBonusDays: Int = 0,
-    hasPendingSubscriptionPayment: Boolean = false
+    hasPendingSubscriptionPayment: Boolean = false,
+    onOpenAttendance: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -197,30 +200,41 @@ fun MoreScreen(
                         AutoSaathiCard(
                             onClick = { showEditProfile = true },
                             containerColor = MaterialTheme.colorScheme.surface,
-                            cornerRadius = 24.dp,
+                            cornerRadius = 22.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp),
+                                    .padding(18.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                             Box(
                                 modifier = Modifier
-                                    .size(58.dp)
+                                    .size(66.dp)
                                     .clip(CircleShape)
-                                    .background(c.accentSoft),
+                                    .background(c.accentSoft)
+                                    .padding(2.5.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Image(
-                                    painter = painterResource(R.drawable.dvr),
-                                    contentDescription = s.profileTitle,
-                                    contentScale = ContentScale.Crop,
-                                    alignment = Alignment.TopCenter,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .background(c.accent)
+                                        .padding(2.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(R.drawable.dvr),
+                                        contentDescription = s.profileTitle,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = Alignment.TopCenter,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                    )
+                                }
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 val cleanCustom = customAppName.trim()
@@ -293,7 +307,7 @@ fun MoreScreen(
                     AutoSaathiCard(
                         onClick = onOpenSubscription,
                         containerColor = cardBg,
-                        cornerRadius = 22.dp,
+                        cornerRadius = 12.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("more_plan_timer_card")
@@ -520,6 +534,16 @@ fun MoreScreen(
             item {
                 StaggeredReveal(index = 2) {
                     GroupedSection(title = s.groupTools) {
+                        GroupRowItem(
+                            title = "Attendance",
+                            subtitle = "Daily morning & return roll call",
+                            icon = Icons.Rounded.FactCheck,
+                            tint = c.green,
+                            tintBg = c.greenBg,
+                            onClick = onOpenAttendance,
+                            modifier = Modifier.testTag("more_attendance_row")
+                        )
+                        SectionDivider()
                         GroupRowItem(
                             title = s.routeMapTitle,
                             icon = Icons.Rounded.Map,
@@ -780,37 +804,14 @@ fun MoreScreen(
                 }
             }
 
-            // Logout Action Button
+            // Signature Bold Obsidian Sign Out Pill Button (Reference Image 1)
             item {
-                Surface(
+                ObsidianPillButton(
+                    text = "Sign Out",
+                    icon = Icons.AutoMirrored.Rounded.Logout,
                     onClick = { showLogoutDialog = true },
-                    shape = RoundedCornerShape(20.dp),
-                    color = c.redBg,
-                    border = BorderStroke(1.dp, c.red.copy(alpha = 0.28f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp)
-                        .testTag("more_logout_button")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = "Logout",
-                            tint = c.red,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            text = "Logout",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = c.red
-                        )
-                    }
-                }
+                    modifier = Modifier.testTag("more_logout_button")
+                )
             }
 
             item { Spacer(Modifier.height(8.dp)) }
@@ -1096,7 +1097,7 @@ private fun GroupedSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 6.dp)
         )
-        AutoSaathiCard(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+        AutoSaathiCard(cornerRadius = 12.dp, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 content()
             }
