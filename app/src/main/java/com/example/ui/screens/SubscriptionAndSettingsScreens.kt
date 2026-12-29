@@ -195,14 +195,19 @@ fun SubscriptionScreen(
     plansLoading: Boolean = false,
     plansError: String? = null,
     onRefreshPlans: () -> Unit = {},
-    razorpayConfigured: Boolean = false,
-    razorpayServerUrl: String = "",
+    walletBalancePaise: Long = 0L,
+    referralCode: String = "",
+    directReferrals: Int = 0,
     razorpayBusy: Boolean = false,
     razorpayStatusText: String? = null,
     razorpayError: String? = null,
-    onStartRazorpayPayment: (planCode: String) -> Unit = {},
+    razorpaySuccessMessage: String? = null,
+    razorpayProcessingPaymentId: String? = null,
+    onStartRazorpayPayment: (planCode: String, useWallet: Boolean) -> Unit = { _, _ -> },
+    onRetryVerifyPending: () -> Unit = {},
     onClearRazorpayError: () -> Unit = {},
-    onSavePaymentServerUrl: (rawUrl: String, onResult: (Boolean, String) -> Unit) -> Unit = { _, _ -> }
+    onOpenReferAndEarn: () -> Unit = {},
+    onRefreshReferral: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -226,6 +231,7 @@ fun SubscriptionScreen(
 
     LaunchedEffect(Unit) {
         onRefreshPlans()
+        onRefreshReferral()
     }
 
     var selectedPlanCode by remember(availablePlans, activePlanCode) {
@@ -234,15 +240,17 @@ fun SubscriptionScreen(
                 ?: availablePlans.firstOrNull()?.code.orEmpty()
         )
     }
-    var payMethod by remember(razorpayConfigured) {
-        mutableIntStateOf(if (razorpayConfigured) 0 else 1) // 0 = Razorpay Instant, 1 = UPI App, 2 = Scan QR
+    var payMethod by remember {
+        mutableIntStateOf(0) // 0 = Razorpay Instant (autosaathi-pay), 1 = UPI App, 2 = Scan QR
+    }
+    var useWalletBalance by remember(walletBalancePaise) {
+        mutableStateOf(walletBalancePaise > 0L)
     }
     var utrText by remember { mutableStateOf("") }
     var receiptUri by remember { mutableStateOf<Uri?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
     var submitError by remember { mutableStateOf<String?>(null) }
     var previewReceiptPayment by remember { mutableStateOf<SubscriptionPaymentEntity?>(null) }
-    var showServerUrlDialog by remember { mutableStateOf(false) }
 
     // Zero-permission Android Photo Picker for payment screenshot upload
     val receiptPicker = rememberLauncherForActivityResult(
@@ -265,6 +273,10 @@ fun SubscriptionScreen(
         )
     }
     val totalPaise = billing.totalPaise
+    val walletAppliedPaise = if (useWalletBalance && walletBalancePaise > 0L) {
+        minOf(walletBalancePaise, totalPaise)
+    } else 0L
+    val payableAfterWalletPaise = (totalPaise - walletAppliedPaise).coerceAtLeast(0L)
     val selectedMonths = selectedPlan?.let { ((it.durationDays + 15) / 30).coerceAtLeast(1) } ?: 1
     val projectedEndDate = remember(selectedPlan?.durationDays) {
         val days = selectedPlan?.durationDays ?: 30
@@ -870,10 +882,47 @@ fun SubscriptionScreen(
                             if (planConfig.graceDays > 0) {
                                 SummaryLine("Grace Period", "${planConfig.graceDays} day(s)")
                             }
+                            if (walletBalancePaise > 0L) {
+                                HorizontalDivider(color = c.cardBorder)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Use wallet balance",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Available: ${MoneyAndDates.formatPaise(walletBalancePaise)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.green
+                                        )
+                                    }
+                                    Switch(
+                                        checked = useWalletBalance,
+                                        onCheckedChange = {
+                                            useWalletBalance = it
+                                            SoundEffectsManager.playTap(soundOn)
+                                        },
+                                        enabled = !razorpayBusy,
+                                        modifier = Modifier.testTag("checkout_use_wallet_switch")
+                                    )
+                                }
+                                if (walletAppliedPaise > 0L) {
+                                    SummaryLine(
+                                        "Wallet Discount",
+                                        "- ${MoneyAndDates.formatPaise(walletAppliedPaise)}",
+                                        c.green
+                                    )
+                                }
+                            }
                             HorizontalDivider(color = c.cardBorder)
                             SummaryLine(
                                 "Total Payable",
-                                MoneyAndDates.formatPaise(totalPaise),
+                                MoneyAndDates.formatPaise(payableAfterWalletPaise),
                                 MaterialTheme.colorScheme.primary,
                                 bold = true
                             )
@@ -980,84 +1029,74 @@ fun SubscriptionScreen(
                                         }
                                     }
 
-                                    if (!razorpayConfigured) {
+                                    if (!razorpaySuccessMessage.isNullOrBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = c.greenBg,
+                                            border = BorderStroke(1.dp, c.green.copy(alpha = 0.35f)),
+                                            modifier = Modifier.fillMaxWidth().testTag("checkout_success_banner")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CheckCircle,
+                                                    contentDescription = "Payment approved",
+                                                    tint = c.green,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Text(
+                                                    text = razorpaySuccessMessage,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = c.green,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (!razorpayProcessingPaymentId.isNullOrBlank()) {
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
                                             color = c.amberBg,
                                             border = BorderStroke(1.dp, c.amber.copy(alpha = 0.35f)),
-                                            modifier = Modifier.fillMaxWidth()
+                                            modifier = Modifier.fillMaxWidth().testTag("checkout_processing_card")
                                         ) {
                                             Column(
-                                                modifier = Modifier.padding(14.dp),
-                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Text(
-                                                    text = "Connect your AutoSaathi Vercel payment server URL once to enable instant Razorpay checkout (or set it in Admin Panel Settings so all drivers get it automatically).",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = c.amber
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = c.amber, modifier = Modifier.size(18.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = "Payment processing",
+                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                            color = c.amber
+                                                        )
+                                                        Text(
+                                                            text = "Checking confirmation with Razorpay. Tap Retry if you already completed payment.",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = c.amber.copy(alpha = 0.9f)
+                                                        )
+                                                    }
+                                                }
                                                 OutlinedButton(
                                                     onClick = {
                                                         SoundEffectsManager.playTap(soundOn)
-                                                        onClearRazorpayError()
-                                                        showServerUrlDialog = true
+                                                        onRetryVerifyPending()
                                                     },
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(48.dp)
-                                                        .testTag("razorpay_set_server_url_button")
+                                                    enabled = !razorpayBusy,
+                                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("checkout_retry_verify_button")
                                                 ) {
-                                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text("Set Payment Server URL")
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = c.greenBg.copy(alpha = 0.65f),
-                                            border = BorderStroke(1.dp, c.green.copy(alpha = 0.3f)),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Verified,
-                                                    contentDescription = "Server connected",
-                                                    tint = c.green,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = "Razorpay Server Connected",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                        color = c.green
-                                                    )
-                                                    Text(
-                                                        text = com.example.data.remote.RazorpayPaymentService.displayHost(razorpayServerUrl),
-                                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        SoundEffectsManager.playTap(soundOn)
-                                                        showServerUrlDialog = true
-                                                    },
-                                                    modifier = Modifier.testTag("razorpay_edit_server_url_button")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Edit,
-                                                        contentDescription = "Change payment server URL",
-                                                        tint = c.green,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
+                                                    Text("Retry Verification")
                                                 }
                                             }
                                         }
@@ -1093,7 +1132,7 @@ fun SubscriptionScreen(
                                             shape = RoundedCornerShape(12.dp),
                                             color = c.redBg,
                                             border = BorderStroke(1.dp, c.red.copy(alpha = 0.3f)),
-                                            modifier = Modifier.fillMaxWidth()
+                                            modifier = Modifier.fillMaxWidth().testTag("checkout_error_banner")
                                         ) {
                                             Text(
                                                 text = razorpayError,
@@ -1107,23 +1146,41 @@ fun SubscriptionScreen(
                                     BigPrimaryButton(
                                         text = when {
                                             razorpayBusy -> "Processing..."
-                                            !razorpayConfigured -> "Connect Server & Pay ${MoneyAndDates.formatPaise(totalPaise)}"
-                                            else -> "Pay ${MoneyAndDates.formatPaise(totalPaise)} with Razorpay"
+                                            walletAppliedPaise > 0L && payableAfterWalletPaise == 0L ->
+                                                "Activate with Wallet Balance"
+                                            walletAppliedPaise > 0L ->
+                                                "Pay ${MoneyAndDates.formatPaise(payableAfterWalletPaise)} (Wallet −${MoneyAndDates.formatPaise(walletAppliedPaise)})"
+                                            else ->
+                                                "Pay ${MoneyAndDates.formatPaise(payableAfterWalletPaise)} with Razorpay"
                                         },
                                         icon = Icons.Rounded.CreditCard,
                                         loading = razorpayBusy,
                                         enabled = !razorpayBusy && selectedPlan.pricePaise >= 100L,
                                         onClick = {
                                             SoundEffectsManager.playTap(soundOn)
-                                            if (!razorpayConfigured) {
-                                                onClearRazorpayError()
-                                                showServerUrlDialog = true
-                                            } else {
-                                                onStartRazorpayPayment(selectedPlan.code)
-                                            }
+                                            onClearRazorpayError()
+                                            onStartRazorpayPayment(
+                                                selectedPlan.code,
+                                                useWalletBalance && walletBalancePaise > 0L
+                                            )
                                         },
                                         modifier = Modifier.testTag("checkout_pay_razorpay_button")
                                     )
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            SoundEffectsManager.playTap(soundOn)
+                                            onOpenReferAndEarn()
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("checkout_open_refer_button")
+                                    ) {
+                                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (referralCode.isNotBlank()) "Refer & Earn Wallet Credit ($directReferrals joined)"
+                                            else "Refer & Earn Wallet Credit"
+                                        )
+                                    }
 
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1138,7 +1195,7 @@ fun SubscriptionScreen(
                                         )
                                         Spacer(Modifier.width(5.dp))
                                         Text(
-                                            text = "Server-verified payment • 100% secure checkout",
+                                            text = "Online only • Server-verified Razorpay checkout",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1791,88 +1848,6 @@ fun SubscriptionScreen(
             )
         }
     }
-
-    if (showServerUrlDialog) {
-        var urlInput by remember(razorpayServerUrl) { mutableStateOf(razorpayServerUrl) }
-        var savingUrl by remember { mutableStateOf(false) }
-        var dialogError by remember { mutableStateOf<String?>(null) }
-
-        AlertDialog(
-            onDismissRequest = { if (!savingUrl) showServerUrlDialog = false },
-            title = { Text("Payment Server URL", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Enter your deployed AutoSaathi admin panel URL from Vercel. Your Razorpay secret key stays strictly on the server.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = {
-                            urlInput = it
-                            dialogError = null
-                        },
-                        label = { Text("Server HTTPS URL") },
-                        placeholder = { Text("https://autosaathi-admin.vercel.app") },
-                        singleLine = true,
-                        enabled = !savingUrl,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("razorpay_server_url_input")
-                    )
-                    if (!dialogError.isNullOrBlank()) {
-                        Text(
-                            text = dialogError.orEmpty(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = c.red
-                        )
-                    }
-                    if (savingUrl) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Text("Checking server connection...", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !savingUrl,
-                    onClick = {
-                        savingUrl = true
-                        dialogError = null
-                        onSavePaymentServerUrl(urlInput) { ok, msg ->
-                            savingUrl = false
-                            if (ok) {
-                                payMethod = 0
-                                showServerUrlDialog = false
-                            } else {
-                                dialogError = msg
-                            }
-                        }
-                    },
-                    modifier = Modifier.height(48.dp).testTag("razorpay_server_url_save_button")
-                ) {
-                    Text(if (urlInput.isBlank()) "Clear" else "Test & Save")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !savingUrl,
-                    onClick = { showServerUrlDialog = false },
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
 }
 
 @Composable
@@ -2064,7 +2039,11 @@ fun SettingsScreen(
     onSetBillingCycleMode: (BillingCycleMode) -> Unit = {},
     onSetAiMenuEnabled: (Boolean) -> Unit = {},
     onOpenSyncSheet: () -> Unit = onSyncNow,
-    onSaveCustomAppName: (String) -> Unit = {}
+    onSaveCustomAppName: (String) -> Unit = {},
+    referralCode: String = "",
+    walletBalancePaise: Long = 0L,
+    directReferrals: Int = 0,
+    onOpenReferAndEarn: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -2162,6 +2141,17 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+
+            // Refer & Earn + Wallet Card (Settings quick entry)
+            item {
+                com.example.ui.components.LiveReferralBannerCard(
+                    referralCode = referralCode,
+                    walletBalancePaise = walletBalancePaise,
+                    directReferrals = directReferrals,
+                    onOpenRefer = onOpenReferAndEarn,
+                    modifier = Modifier.testTag("settings_referral_card")
+                )
+            }
 
             // Driver Profile (Auto-saves automatically!)
             item {

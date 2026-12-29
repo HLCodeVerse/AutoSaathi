@@ -17,9 +17,11 @@ import com.example.config.SupabaseConfig
 import com.example.data.remote.AppUpdateInfo
 import com.example.data.remote.AppUpdateManager
 import com.example.data.remote.RazorpayOrderResponse
-import com.example.data.remote.RazorpayPaymentService
+import com.example.data.remote.ReferralInfo
+import com.example.data.remote.ReferralWalletService
 import com.example.data.remote.UpdateCheckResult
 import com.example.data.remote.UpdateUiState
+import com.example.data.remote.WalletTransactionItem
 import java.io.File
 import com.example.data.local.AttendanceEntity
 import com.example.data.local.DriverEntity
@@ -119,7 +121,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val razorpayError: StateFlow<String?> = _razorpayError.asStateFlow()
     private val _razorpayLaunchEvent = MutableSharedFlow<RazorpayOrderResponse>(extraBufferCapacity = 1)
     val razorpayLaunchEvent: SharedFlow<RazorpayOrderResponse> = _razorpayLaunchEvent.asSharedFlow()
+    private val _razorpaySuccessMessage = MutableStateFlow<String?>(null)
+    val razorpaySuccessMessage: StateFlow<String?> = _razorpaySuccessMessage.asStateFlow()
+    private val _razorpayProcessingPaymentId = MutableStateFlow<String?>(null)
+    val razorpayProcessingPaymentId: StateFlow<String?> = _razorpayProcessingPaymentId.asStateFlow()
     private var pendingRazorpayOrderId: String? = null
+    private var activeEdgePaymentId: String? = null
+
+    private val _referralInfo = MutableStateFlow(ReferralInfo())
+    val referralInfo: StateFlow<ReferralInfo> = _referralInfo.asStateFlow()
+    private val _referralLoading = MutableStateFlow(false)
+    val referralLoading: StateFlow<Boolean> = _referralLoading.asStateFlow()
+    private val _referralError = MutableStateFlow<String?>(null)
+    val referralError: StateFlow<String?> = _referralError.asStateFlow()
+    private val _walletTransactions = MutableStateFlow<List<WalletTransactionItem>>(emptyList())
+    val walletTransactions: StateFlow<List<WalletTransactionItem>> = _walletTransactions.asStateFlow()
+    private val _walletLoading = MutableStateFlow(false)
+    val walletLoading: StateFlow<Boolean> = _walletLoading.asStateFlow()
+    private val _applyReferralBusy = MutableStateFlow(false)
+    val applyReferralBusy: StateFlow<Boolean> = _applyReferralBusy.asStateFlow()
+    private val _applyReferralFeedback = MutableStateFlow<Pair<Boolean, String>?>(null)
+    val applyReferralFeedback: StateFlow<Pair<Boolean, String>?> = _applyReferralFeedback.asStateFlow()
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
     private var lastAutoSyncAttemptMs = 0L
@@ -155,8 +177,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .build()
             connectivityManager?.registerNetworkCallback(request, networkCallback)
         }
-        // Perform one quiet background session check, sync & optional update check on launch if online
+        // Perform one quiet background session check, sync, referral/wallet load & pending payment check on launch
         viewModelScope.launch {
+            val currentPrefs = prefsStore.current()
+            if (currentPrefs.cachedReferralCode.isNotBlank() || currentPrefs.cachedWalletBalancePaise > 0L || currentPrefs.cachedDirectReferrals > 0) {
+                _referralInfo.value = ReferralInfo(
+                    code = currentPrefs.cachedReferralCode,
+                    hasReferrer = currentPrefs.cachedHasReferrer,
+                    balancePaise = currentPrefs.cachedWalletBalancePaise,
+                    directReferrals = currentPrefs.cachedDirectReferrals
+                )
+            }
+            if (currentPrefs.pendingPaymentId.isNotBlank()) {
+                val ageMs = System.currentTimeMillis() - currentPrefs.pendingPaymentSavedAtMs
+                if (currentPrefs.pendingPaymentSavedAtMs <= 0L || ageMs > ReferralWalletService.PENDING_PAYMENT_MAX_AGE_MS) {
+                    prefsStore.clearPendingPayment()
+                    _razorpayProcessingPaymentId.value = null
+                } else {
+                    _razorpayProcessingPaymentId.value = currentPrefs.pendingPaymentId
+                    activeEdgePaymentId = currentPrefs.pendingPaymentId
+                }
+            }
             if (_isOnline.value) {
                 runCatching { syncRepo.refreshAdminConfig() }
             }
@@ -164,6 +205,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_isOnline.value && (restored || prefs.value.driverId != null)) {
                 lastAutoSyncAttemptMs = SystemClock.elapsedRealtime()
                 syncNow(silent = true)
+                verifyPendingPaymentIfPresent(silent = true)
+                refreshReferralAndWallet(silent = true)
             }
             if (_isOnline.value && prefs.value.autoCheckUpdates) {
                 val nowWall = System.currentTimeMillis()
@@ -195,6 +238,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (tick % 3 == 0) {
                         // Full delta sync (students, attendance, fees, expenses, schools, plans, subscription)
                         syncNow(silent = true)
+                        if (tick % 6 == 0) {
+                            refreshReferralAndWallet(silent = true)
+                        }
                     } else {
                         // Fast live refresh for plan approval, owner UPI, and DB plans
                         runCatching {
@@ -1398,50 +1444,142 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Razorpay Instant Checkout (Server Order + Server Signature Verification) ---
+    // --- Referral, Read-Only Wallet & Edge Function (`autosaathi-pay`) Checkout ---
     fun clearRazorpayError() {
         _razorpayError.value = null
     }
 
-    fun resolvePaymentServerUrl(): String =
-        RazorpayPaymentService.resolveBaseUrl(
-            overrideUrl = prefs.value.paymentApiUrlOverride,
-            remoteConfigUrl = prefs.value.remotePaymentApiUrl
-        )
+    fun clearRazorpaySuccess() {
+        _razorpaySuccessMessage.value = null
+    }
 
-    fun savePaymentServerUrl(
-        rawUrl: String,
-        onResult: (ok: Boolean, message: String) -> Unit
-    ) {
-        val cleaned = rawUrl.trim()
-        if (cleaned.isEmpty()) {
-            viewModelScope.launch {
-                prefsStore.setPaymentApiUrlOverride("")
-                _razorpayError.value = null
-                onResult(true, "Saved server URL cleared.")
+    fun clearReferralFeedback() {
+        _applyReferralFeedback.value = null
+    }
+
+    fun refreshReferralAndWallet(silent: Boolean = true) {
+        if (prefs.value.driverId == null) return
+        if (!syncRepo.isNetworkAvailable()) {
+            if (!silent) {
+                val msg = "Offline — connect to internet to view referrals & wallet"
+                _referralError.value = msg
+                toast(msg)
             }
             return
         }
-        val normalized = RazorpayPaymentService.normalizeServerUrl(cleaned)
-        if (!RazorpayPaymentService.isValidServerUrl(normalized)) {
-            onResult(false, "Enter a valid HTTPS URL (e.g. https://your-admin-panel.vercel.app).")
-            return
-        }
+        if (_referralLoading.value) return
         viewModelScope.launch {
-            RazorpayPaymentService.testServerConnection(normalized)
-                .onSuccess { verifiedUrl ->
-                    prefsStore.setPaymentApiUrlOverride(verifiedUrl)
-                    _razorpayError.value = null
-                    toast("Payment server connected!")
-                    onResult(true, "Connected to ${RazorpayPaymentService.displayHost(verifiedUrl)}")
+            _referralLoading.value = true
+            _walletLoading.value = true
+            if (!silent) _referralError.value = null
+            if (!syncRepo.ensureActiveSession()) {
+                _referralLoading.value = false
+                _walletLoading.value = false
+                if (!silent) _referralError.value = "Session expired. Please sign in again."
+                return@launch
+            }
+            ReferralWalletService.fetchMyReferral()
+                .onSuccess { info ->
+                    _referralInfo.value = info
+                    _referralError.value = null
+                    prefsStore.saveCachedReferral(
+                        code = info.code,
+                        hasReferrer = info.hasReferrer,
+                        balancePaise = info.balancePaise,
+                        directReferrals = info.directReferrals
+                    )
                 }
                 .onFailure { err ->
-                    onResult(false, err.message ?: "Could not reach server. Check the URL and Vercel deployment.")
+                    if (!silent) {
+                        _referralError.value = err.message ?: "Could not load referral details."
+                    }
                 }
+            _referralLoading.value = false
+
+            ReferralWalletService.fetchWalletTransactions()
+                .onSuccess { rows -> _walletTransactions.value = rows }
+            _walletLoading.value = false
         }
     }
 
-    fun startRazorpayPayment(planCode: String) {
+    fun applyReferralCode(rawCode: String) {
+        if (_applyReferralBusy.value) return
+        val clean = ReferralWalletService.sanitizeReferralInput(rawCode)
+        if (!ReferralWalletService.isValidReferralCode(clean)) {
+            _applyReferralFeedback.value = false to "Enter a valid 8-character code (0-9 and A-F)."
+            return
+        }
+        if (!syncRepo.isNetworkAvailable()) {
+            _applyReferralFeedback.value = false to "No internet connection. Connect online to apply a referral code."
+            return
+        }
+        _applyReferralBusy.value = true
+        _applyReferralFeedback.value = null
+        viewModelScope.launch {
+            if (!syncRepo.ensureActiveSession()) {
+                _applyReferralBusy.value = false
+                _applyReferralFeedback.value = false to "Session expired. Please sign in again."
+                return@launch
+            }
+            ReferralWalletService.applyReferralCode(clean)
+                .onSuccess { status ->
+                    _applyReferralFeedback.value = status.isSuccess to status.userMessage
+                    if (status.isSuccess) {
+                        SoundEffectsManager.playSave(prefs.value.soundEffectsEnabled)
+                        toast("Referral code applied!")
+                        refreshReferralAndWallet(silent = true)
+                    } else {
+                        SoundEffectsManager.playError(prefs.value.soundEffectsEnabled)
+                    }
+                }
+                .onFailure { err ->
+                    SoundEffectsManager.playError(prefs.value.soundEffectsEnabled)
+                    _applyReferralFeedback.value = false to (err.message ?: "Could not apply referral code.")
+                }
+            _applyReferralBusy.value = false
+        }
+    }
+
+    /**
+     * Checks saved pending `payment_id` on app startup. Discards after 24 hours;
+     * otherwise verifies via `autosaathi-pay` until approved.
+     */
+    fun verifyPendingPaymentIfPresent(silent: Boolean = true) {
+        viewModelScope.launch {
+            val currentPrefs = prefsStore.current()
+            val savedId = currentPrefs.pendingPaymentId
+            if (savedId.isBlank()) {
+                _razorpayProcessingPaymentId.value = null
+                return@launch
+            }
+            val ageMs = System.currentTimeMillis() - currentPrefs.pendingPaymentSavedAtMs
+            if (currentPrefs.pendingPaymentSavedAtMs <= 0L || ageMs > ReferralWalletService.PENDING_PAYMENT_MAX_AGE_MS) {
+                prefsStore.clearPendingPayment()
+                activeEdgePaymentId = null
+                _razorpayProcessingPaymentId.value = null
+                return@launch
+            }
+            if (!syncRepo.isNetworkAvailable()) {
+                _razorpayProcessingPaymentId.value = savedId
+                return@launch
+            }
+            verifyEdgePayment(paymentId = savedId, silent = silent, source = "startup")
+        }
+    }
+
+    fun retryVerifyPendingPayment() {
+        val paymentId = activeEdgePaymentId?.takeIf { it.isNotBlank() }
+            ?: _razorpayProcessingPaymentId.value?.takeIf { it.isNotBlank() }
+            ?: prefs.value.pendingPaymentId.takeIf { it.isNotBlank() }
+        if (paymentId.isNullOrBlank()) {
+            _razorpayError.value = "No pending payment to verify."
+            return
+        }
+        if (_razorpayBusy.value) return
+        verifyEdgePayment(paymentId = paymentId, silent = false, source = "retry")
+    }
+
+    fun startRazorpayPayment(planCode: String, useWallet: Boolean = false) {
         if (_razorpayBusy.value) return
         val driverId = prefs.value.driverId
         if (driverId == null) {
@@ -1453,15 +1591,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _razorpayError.value = "Please select a subscription plan first."
             return
         }
-        val baseUrl = resolvePaymentServerUrl()
-        if (baseUrl.isBlank()) {
-            _razorpayError.value = "Connect your Vercel payment server URL first using \"Set Server URL\" below, or pay via Manual UPI / QR."
+        if (!syncRepo.isNetworkAvailable()) {
+            val msg = "Online only — connect to internet to complete subscription payment."
+            _razorpayError.value = msg
+            toast(msg)
             return
         }
 
         _razorpayBusy.value = true
         _razorpayError.value = null
-        _razorpayStatusText.value = "Creating secure payment order..."
+        _razorpaySuccessMessage.value = null
+        _razorpayStatusText.value = "Preparing secure checkout..."
 
         viewModelScope.launch {
             val token = syncRepo.getValidAccessToken()
@@ -1472,19 +1612,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            RazorpayPaymentService.createOrder(
-                planCode = cleanPlanCode,
+            ReferralWalletService.createSubscriptionOrder(
                 accessToken = token,
-                baseUrl = baseUrl
-            ).onSuccess { order ->
-                pendingRazorpayOrderId = order.orderId
-                _razorpayStatusText.value = "Opening Razorpay checkout..."
-                _razorpayBusy.value = false
-                _razorpayLaunchEvent.tryEmit(order)
+                planCode = cleanPlanCode,
+                useWallet = useWallet
+            ).onSuccess { result ->
+                when (result.status) {
+                    "approved" -> {
+                        prefsStore.clearPendingPayment()
+                        activeEdgePaymentId = null
+                        _razorpayProcessingPaymentId.value = null
+                        _razorpayBusy.value = false
+                        _razorpayStatusText.value = null
+                        _razorpayError.value = null
+                        val successMsg = if (result.walletUsedPaise > 0L) {
+                            "Subscription activated using your wallet balance!"
+                        } else {
+                            "Subscription activated!"
+                        }
+                        _razorpaySuccessMessage.value = successMsg
+                        SoundEffectsManager.playPayment(prefs.value.soundEffectsEnabled)
+                        toast(successMsg)
+                        syncNow(silent = true)
+                        refreshReferralAndWallet(silent = true)
+                    }
+                    "pending" -> {
+                        if (result.paymentId.isBlank() || result.keyId.isBlank() || result.orderId.isBlank() || result.amountPaise <= 0L) {
+                            _razorpayBusy.value = false
+                            _razorpayStatusText.value = null
+                            _razorpayError.value = "Incomplete order returned by payment server. Please try again."
+                            return@onSuccess
+                        }
+                        // Persist payment_id BEFORE opening Razorpay Checkout so startup recovery always works
+                        activeEdgePaymentId = result.paymentId
+                        pendingRazorpayOrderId = result.orderId
+                        prefsStore.savePendingPayment(
+                            paymentId = result.paymentId,
+                            planCode = cleanPlanCode,
+                            savedAtMs = System.currentTimeMillis()
+                        )
+                        _razorpayProcessingPaymentId.value = result.paymentId
+                        val selectedPlanName = prefs.value.subscriptionPlans
+                            .firstOrNull { it.code.equals(cleanPlanCode, ignoreCase = true) }?.name
+                            ?: cleanPlanCode.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                        val currentDriver = driver.value
+                        _razorpayStatusText.value = "Opening Razorpay checkout..."
+                        _razorpayBusy.value = false
+                        _razorpayLaunchEvent.tryEmit(
+                            RazorpayOrderResponse(
+                                paymentId = result.paymentId,
+                                keyId = result.keyId,
+                                orderId = result.orderId,
+                                amountPaise = result.amountPaise,
+                                currency = result.currency.ifBlank { "INR" },
+                                planCode = cleanPlanCode,
+                                planName = selectedPlanName,
+                                merchantName = planConfig.value.ownerName.ifBlank { "AutoSaathi" },
+                                description = "$selectedPlanName Subscription",
+                                driverName = currentDriver?.name.orEmpty(),
+                                driverEmail = prefs.value.driverEmail.orEmpty(),
+                                driverPhone = currentDriver?.phone.orEmpty()
+                            )
+                        )
+                    }
+                    else -> {
+                        _razorpayBusy.value = false
+                        _razorpayStatusText.value = null
+                        val msg = ReferralWalletService.mapEdgePayError(result.errorCode, result.message)
+                        _razorpayError.value = msg
+                        toast(msg)
+                    }
+                }
             }.onFailure { err ->
                 _razorpayBusy.value = false
                 _razorpayStatusText.value = null
-                val msg = err.message ?: "Could not start Razorpay checkout."
+                val msg = err.message ?: "Could not start checkout. Please try again."
                 _razorpayError.value = msg
                 toast(msg)
             }
@@ -1492,84 +1694,136 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onRazorpaySdkSuccess(orderId: String?, paymentId: String?, signature: String?) {
-        val resolvedOrderId = orderId?.takeIf { it.isNotBlank() } ?: pendingRazorpayOrderId.orEmpty()
-        val resolvedPaymentId = paymentId.orEmpty()
-        val resolvedSignature = signature.orEmpty()
-
-        if (resolvedOrderId.isBlank() || resolvedPaymentId.isBlank() || resolvedSignature.isBlank()) {
+        val savedEdgePaymentId = activeEdgePaymentId?.takeIf { it.isNotBlank() }
+            ?: _razorpayProcessingPaymentId.value?.takeIf { it.isNotBlank() }
+            ?: prefs.value.pendingPaymentId.takeIf { it.isNotBlank() }
+        if (savedEdgePaymentId.isNullOrBlank()) {
             _razorpayBusy.value = false
             _razorpayStatusText.value = null
-            _razorpayError.value = "Incomplete payment confirmation received. Please tap Check Approval Status in a moment."
+            _razorpayError.value = "Could not find payment ID to verify. Please refresh status."
             return
         }
+        verifyEdgePayment(paymentId = savedEdgePaymentId, silent = false, source = "sdk_success")
+    }
 
-        val baseUrl = resolvePaymentServerUrl()
-        if (baseUrl.isBlank()) {
+    fun onRazorpaySdkError(code: Int, description: String?) {
+        val savedEdgePaymentId = activeEdgePaymentId?.takeIf { it.isNotBlank() }
+            ?: _razorpayProcessingPaymentId.value?.takeIf { it.isNotBlank() }
+            ?: prefs.value.pendingPaymentId.takeIf { it.isNotBlank() }
+        val clean = description?.trim().orEmpty()
+        val isCancel = code == 0 || clean.contains("cancel", ignoreCase = true)
+        if (!savedEdgePaymentId.isNullOrBlank() && syncRepo.isNetworkAvailable()) {
+            // Always verify with autosaathi-pay after failure or cancel so server state stays authoritative
+            verifyEdgePayment(
+                paymentId = savedEdgePaymentId,
+                silent = false,
+                source = if (isCancel) "sdk_cancel" else "sdk_error",
+                fallbackError = when {
+                    isCancel -> "Payment cancelled. No money was charged."
+                    code == 2 -> "Network error during checkout. Please check your connection and tap Retry."
+                    clean.isNotBlank() && !clean.startsWith("{") -> clean
+                    else -> "Payment could not be completed. Tap Retry to check status."
+                }
+            )
+            return
+        }
+        _razorpayBusy.value = false
+        _razorpayStatusText.value = null
+        val friendly = when {
+            isCancel -> "Payment cancelled. No money was charged."
+            code == 2 -> "Network error during checkout. Please check your connection and try again."
+            clean.isNotBlank() && !clean.startsWith("{") -> clean
+            else -> "Payment could not be completed. Please try again."
+        }
+        _razorpayError.value = friendly
+        toast(friendly)
+    }
+
+    private fun verifyEdgePayment(
+        paymentId: String,
+        silent: Boolean,
+        source: String,
+        fallbackError: String? = null
+    ) {
+        if (!syncRepo.isNetworkAvailable()) {
             _razorpayBusy.value = false
             _razorpayStatusText.value = null
-            _razorpayError.value = "Payment server URL is missing. Please set it and tap Refresh."
+            _razorpayProcessingPaymentId.value = paymentId
+            if (!silent) {
+                val msg = "Offline — reconnect to internet and tap Retry to verify payment."
+                _razorpayError.value = msg
+                toast(msg)
+            }
             return
         }
-
-        _razorpayBusy.value = true
-        _razorpayError.value = null
-        _razorpayStatusText.value = "Verifying payment & activating plan..."
-
+        if (!silent) {
+            _razorpayBusy.value = true
+            _razorpayError.value = null
+            _razorpayStatusText.value = "Verifying payment with server..."
+        }
         viewModelScope.launch {
             val token = syncRepo.getValidAccessToken()
             if (token.isNullOrBlank()) {
                 _razorpayBusy.value = false
                 _razorpayStatusText.value = null
-                _razorpayError.value = "Session expired while verifying. Please sign in again and tap Refresh."
+                if (!silent) {
+                    _razorpayError.value = "Session expired while verifying. Please sign in again and tap Retry."
+                }
                 return@launch
             }
-
-            RazorpayPaymentService.verifyPayment(
-                orderId = resolvedOrderId,
-                paymentId = resolvedPaymentId,
-                signature = resolvedSignature,
+            ReferralWalletService.verifySubscriptionPayment(
                 accessToken = token,
-                baseUrl = baseUrl
-            ).onSuccess { verified ->
-                pendingRazorpayOrderId = null
+                paymentId = paymentId
+            ).onSuccess { result ->
                 _razorpayBusy.value = false
                 _razorpayStatusText.value = null
-                _razorpayError.value = null
-                syncNow(silent = false)
-                toast(
-                    if (verified.daysAdded > 0) {
-                        "Payment successful! Plan activated (+${verified.daysAdded} days)."
-                    } else {
-                        "Payment verified! Your subscription is active."
+                when (result.status) {
+                    "approved" -> {
+                        prefsStore.clearPendingPayment()
+                        activeEdgePaymentId = null
+                        pendingRazorpayOrderId = null
+                        _razorpayProcessingPaymentId.value = null
+                        _razorpayError.value = null
+                        val msg = "Payment verified! Your subscription is now active."
+                        _razorpaySuccessMessage.value = msg
+                        SoundEffectsManager.playPayment(prefs.value.soundEffectsEnabled)
+                        toast(msg)
+                        syncNow(silent = true)
+                        refreshReferralAndWallet(silent = true)
                     }
-                )
+                    "pending" -> {
+                        _razorpayProcessingPaymentId.value = paymentId
+                        if (!silent) {
+                            if (source == "sdk_cancel" && fallbackError != null) {
+                                _razorpayError.value = fallbackError
+                            } else {
+                                _razorpayError.value = null
+                            }
+                            toast("Payment processing — tap Retry if needed.")
+                        }
+                    }
+                    else -> {
+                        prefsStore.clearPendingPayment()
+                        activeEdgePaymentId = null
+                        pendingRazorpayOrderId = null
+                        _razorpayProcessingPaymentId.value = null
+                        if (!silent) {
+                            val msg = fallbackError ?: ReferralWalletService.mapEdgePayError(result.errorCode, result.message.ifBlank { "Payment was not completed." })
+                            _razorpayError.value = msg
+                            toast(msg)
+                        }
+                    }
+                }
             }.onFailure { err ->
                 _razorpayBusy.value = false
                 _razorpayStatusText.value = null
-                val msg = err.message ?: "Payment verification failed. Contact support if money was deducted."
-                _razorpayError.value = msg
-                toast(msg)
+                if (!silent) {
+                    val msg = err.message ?: fallbackError ?: "Could not verify payment. Please tap Retry."
+                    _razorpayError.value = msg
+                    toast(msg)
+                }
             }
         }
-    }
-
-    fun onRazorpaySdkError(code: Int, description: String?) {
-        pendingRazorpayOrderId = null
-        _razorpayBusy.value = false
-        _razorpayStatusText.value = null
-        val clean = description?.trim().orEmpty()
-        val friendly = when {
-            code == 0 || clean.contains("cancel", ignoreCase = true) ->
-                "Payment cancelled. No money was charged."
-            code == 2 ->
-                "Network error during checkout. Please check your connection and try again."
-            clean.isNotBlank() && !clean.startsWith("{") ->
-                clean
-            else ->
-                "Payment could not be completed. You can retry or pay via Manual UPI / QR."
-        }
-        _razorpayError.value = friendly
-        toast(friendly)
     }
 
     // --- Backup & Account Data ---

@@ -65,6 +65,7 @@ import com.example.ui.screens.FeesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MoreScreen
 import com.example.ui.screens.PinLockScreen
+import com.example.ui.screens.ReferAndEarnScreen
 import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.RouteMapScreen
@@ -84,7 +85,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.remote.RazorpayOrderResponse
-import com.example.data.remote.RazorpayPaymentService
 import com.razorpay.Checkout
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
@@ -114,6 +114,7 @@ private sealed interface OverlayRoute {
     data object Templates : OverlayRoute
     data object Conflicts : OverlayRoute
     data object Subscription : OverlayRoute
+    data object ReferAndEarn : OverlayRoute
     data object Settings : OverlayRoute
     data object RouteMap : OverlayRoute
     data object AiAssistant : OverlayRoute
@@ -301,13 +302,15 @@ private fun SchoolAutoShell(
     val razorpayBusy by vm.razorpayBusy.collectAsStateWithLifecycle()
     val razorpayStatusText by vm.razorpayStatusText.collectAsStateWithLifecycle()
     val razorpayError by vm.razorpayError.collectAsStateWithLifecycle()
-    val razorpayServerUrl = remember(prefs.paymentApiUrlOverride, prefs.remotePaymentApiUrl) {
-        RazorpayPaymentService.resolveBaseUrl(
-            overrideUrl = prefs.paymentApiUrlOverride,
-            remoteConfigUrl = prefs.remotePaymentApiUrl
-        )
-    }
-    val razorpayConfigured = razorpayServerUrl.isNotBlank()
+    val razorpaySuccessMessage by vm.razorpaySuccessMessage.collectAsStateWithLifecycle()
+    val razorpayProcessingPaymentId by vm.razorpayProcessingPaymentId.collectAsStateWithLifecycle()
+    val referralInfo by vm.referralInfo.collectAsStateWithLifecycle()
+    val referralLoading by vm.referralLoading.collectAsStateWithLifecycle()
+    val referralError by vm.referralError.collectAsStateWithLifecycle()
+    val walletTransactions by vm.walletTransactions.collectAsStateWithLifecycle()
+    val walletLoading by vm.walletLoading.collectAsStateWithLifecycle()
+    val applyReferralBusy by vm.applyReferralBusy.collectAsStateWithLifecycle()
+    val applyReferralFeedback by vm.applyReferralFeedback.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
@@ -362,6 +365,28 @@ private fun SchoolAutoShell(
 
     // Hard membership lock screen once the 3-day trial or paid plan expires / is blocked
     if (subEval.isReadOnly) {
+        var showLockedRefer by remember { mutableStateOf(false) }
+        if (showLockedRefer) {
+            BackHandler { showLockedRefer = false }
+            Box(modifier = Modifier.fillMaxSize()) {
+                ReferAndEarnScreen(
+                    referralInfo = referralInfo,
+                    walletTransactions = walletTransactions,
+                    loading = referralLoading,
+                    walletLoading = walletLoading,
+                    errorText = referralError,
+                    applyBusy = applyReferralBusy,
+                    applyFeedback = applyReferralFeedback,
+                    onRefresh = { vm.refreshReferralAndWallet(silent = false) },
+                    onApplyCode = vm::applyReferralCode,
+                    onClearFeedback = vm::clearReferralFeedback,
+                    onOpenSubscription = { showLockedRefer = false },
+                    onBack = { showLockedRefer = false }
+                )
+                SnackbarHost(hostState = snackbarHostState)
+            }
+            return
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             SubscriptionScreen(
                 planConfig = planConfig,
@@ -388,14 +413,19 @@ private fun SchoolAutoShell(
                 plansLoading = plansLoading,
                 plansError = plansError,
                 onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) },
-                razorpayConfigured = razorpayConfigured,
-                razorpayServerUrl = razorpayServerUrl,
+                walletBalancePaise = referralInfo.balancePaise,
+                referralCode = referralInfo.code,
+                directReferrals = referralInfo.directReferrals,
                 razorpayBusy = razorpayBusy,
                 razorpayStatusText = razorpayStatusText,
                 razorpayError = razorpayError,
+                razorpaySuccessMessage = razorpaySuccessMessage,
+                razorpayProcessingPaymentId = razorpayProcessingPaymentId,
                 onStartRazorpayPayment = vm::startRazorpayPayment,
+                onRetryVerifyPending = vm::retryVerifyPendingPayment,
                 onClearRazorpayError = vm::clearRazorpayError,
-                onSavePaymentServerUrl = vm::savePaymentServerUrl
+                onOpenReferAndEarn = { showLockedRefer = true },
+                onRefreshReferral = { vm.refreshReferralAndWallet(silent = true) }
             )
             SnackbarHost(hostState = snackbarHostState)
         }
@@ -617,14 +647,33 @@ private fun SchoolAutoShell(
                     plansLoading = plansLoading,
                     plansError = plansError,
                     onRefreshPlans = { vm.refreshSubscriptionPlans(silent = false) },
-                    razorpayConfigured = razorpayConfigured,
-                    razorpayServerUrl = razorpayServerUrl,
+                    walletBalancePaise = referralInfo.balancePaise,
+                    referralCode = referralInfo.code,
+                    directReferrals = referralInfo.directReferrals,
                     razorpayBusy = razorpayBusy,
                     razorpayStatusText = razorpayStatusText,
                     razorpayError = razorpayError,
+                    razorpaySuccessMessage = razorpaySuccessMessage,
+                    razorpayProcessingPaymentId = razorpayProcessingPaymentId,
                     onStartRazorpayPayment = vm::startRazorpayPayment,
+                    onRetryVerifyPending = vm::retryVerifyPendingPayment,
                     onClearRazorpayError = vm::clearRazorpayError,
-                    onSavePaymentServerUrl = vm::savePaymentServerUrl
+                    onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn },
+                    onRefreshReferral = { vm.refreshReferralAndWallet(silent = true) }
+                )
+                OverlayRoute.ReferAndEarn -> ReferAndEarnScreen(
+                    referralInfo = referralInfo,
+                    walletTransactions = walletTransactions,
+                    loading = referralLoading,
+                    walletLoading = walletLoading,
+                    errorText = referralError,
+                    applyBusy = applyReferralBusy,
+                    applyFeedback = applyReferralFeedback,
+                    onRefresh = { vm.refreshReferralAndWallet(silent = false) },
+                    onApplyCode = vm::applyReferralCode,
+                    onClearFeedback = vm::clearReferralFeedback,
+                    onOpenSubscription = { overlay = OverlayRoute.Subscription },
+                    onBack = { overlay = OverlayRoute.None }
                 )
                 OverlayRoute.Settings -> SettingsScreen(
                     prefs = prefs,
@@ -657,7 +706,11 @@ private fun SchoolAutoShell(
                     onSetBillingCycleMode = vm::setBillingCycleMode,
                     onSetAiMenuEnabled = vm::setAiMenuEnabled,
                     onOpenSyncSheet = { showSyncSheet = true },
-                    onSaveCustomAppName = vm::setCustomAppName
+                    onSaveCustomAppName = vm::setCustomAppName,
+                    referralCode = referralInfo.code,
+                    walletBalancePaise = referralInfo.balancePaise,
+                    directReferrals = referralInfo.directReferrals,
+                    onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn }
                 )
                 OverlayRoute.RouteMap -> RouteMapScreen(
                     students = students,
@@ -772,7 +825,11 @@ private fun SchoolAutoShell(
                             onSaveCustomAppName = vm::setCustomAppName,
                             activePlanName = entitlements.planName,
                             announcementText = if (planConfig.announcementActive) planConfig.announcementText else "",
-                            hasPendingSubscriptionPayment = hasPendingSubPayment
+                            hasPendingSubscriptionPayment = hasPendingSubPayment,
+                            referralCode = referralInfo.code,
+                            walletBalancePaise = referralInfo.balancePaise,
+                            directReferrals = referralInfo.directReferrals,
+                            onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn }
                         )
                         MainTab.ATTENDANCE -> AttendanceScreen(
                             students = students,
@@ -916,7 +973,9 @@ private fun SchoolAutoShell(
                             termsUrl = planConfig.termsUrl,
                             onOpenAttendance = { overlay = OverlayRoute.Attendance },
                             referralBonusDays = planConfig.referralBonusDays,
-                            hasPendingSubscriptionPayment = hasPendingSubPayment
+                            hasPendingSubscriptionPayment = hasPendingSubPayment,
+                            walletBalancePaise = referralInfo.balancePaise,
+                            onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn }
                         )
                     }
                     }

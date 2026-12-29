@@ -155,7 +155,9 @@ fun MoreScreen(
     termsUrl: String = "",
     referralBonusDays: Int = 0,
     hasPendingSubscriptionPayment: Boolean = false,
-    onOpenAttendance: () -> Unit = {}
+    onOpenAttendance: () -> Unit = {},
+    walletBalancePaise: Long = 0L,
+    onOpenReferAndEarn: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -536,6 +538,19 @@ fun MoreScreen(
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onOpenSubscription()
                             }
+                        )
+                        MinimalDivider()
+                        MinimalRowItem(
+                            title = "Refer & Earn",
+                            trailingValue = if (walletBalancePaise > 0L) com.example.domain.MoneyAndDates.formatPaise(walletBalancePaise) else "Invite",
+                            trailingColor = if (walletBalancePaise > 0L) c.green else c.accent,
+                            icon = Icons.Rounded.CardGiftcard,
+                            accentTint = c.accent,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenReferAndEarn()
+                            },
+                            modifier = Modifier.testTag("more_refer_row")
                         )
                         MinimalDivider()
                         MinimalRowItem(

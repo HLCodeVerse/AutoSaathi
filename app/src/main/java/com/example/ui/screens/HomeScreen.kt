@@ -95,6 +95,7 @@ import com.example.ui.components.EmberStatusToggle
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.HeaderSeason
 import com.example.ui.components.LiveAnnouncementBanner
+import com.example.ui.components.LiveReferralBannerCard
 import com.example.ui.components.PulsingStatusDot
 import com.example.ui.components.QuickActionSquircleTile
 import com.example.ui.components.SeasonalFestivalHeader
@@ -140,7 +141,11 @@ fun HomeScreen(
     onSaveCustomAppName: (String) -> Unit = {},
     activePlanName: String = "",
     announcementText: String = "",
-    hasPendingSubscriptionPayment: Boolean = false
+    hasPendingSubscriptionPayment: Boolean = false,
+    referralCode: String = "",
+    walletBalancePaise: Long = 0L,
+    directReferrals: Int = 0,
+    onOpenReferAndEarn: () -> Unit = {}
 ) {
     OverrideSystemBarIcons(darkStatusIcons = false, darkNavIcons = !LocalSchoolAutoColors.current.isDark)
 
@@ -529,6 +534,17 @@ fun HomeScreen(
                         )
                     }
                 }
+                item(key = "home_referral_empty") {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        LiveReferralBannerCard(
+                            referralCode = referralCode,
+                            walletBalancePaise = walletBalancePaise,
+                            directReferrals = directReferrals,
+                            hideAmounts = hideAmounts,
+                            onOpenRefer = onOpenReferAndEarn
+                        )
+                    }
+                }
             } else {
                 // 2. Compact Ember Gradient Fees Hero Card
                 item(key = "ember_hero_card") {
@@ -584,6 +600,20 @@ fun HomeScreen(
                             tintBg = if (netMonthPaise >= 0L) c.blueBg else c.redBg,
                             onClick = onOpenExpenses,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // 3b. Live Animated Refer & Earn + Wallet Card
+                item(key = "live_referral_banner") {
+                    Spacer(Modifier.height(10.dp))
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        LiveReferralBannerCard(
+                            referralCode = referralCode,
+                            walletBalancePaise = walletBalancePaise,
+                            directReferrals = directReferrals,
+                            hideAmounts = hideAmounts,
+                            onOpenRefer = onOpenReferAndEarn
                         )
                     }
                 }

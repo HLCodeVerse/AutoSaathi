@@ -200,7 +200,14 @@ data class UserPrefs(
     val customAppName: String = "",
     val lastExpiryReminderDate: String = "",
     val remotePaymentApiUrl: String = "",
-    val paymentApiUrlOverride: String = ""
+    val paymentApiUrlOverride: String = "",
+    val pendingPaymentId: String = "",
+    val pendingPaymentSavedAtMs: Long = 0L,
+    val pendingPaymentPlanCode: String = "",
+    val cachedReferralCode: String = "",
+    val cachedHasReferrer: Boolean = false,
+    val cachedWalletBalancePaise: Long = 0L,
+    val cachedDirectReferrals: Int = 0
 ) {
     val stopCoords: Map<String, StopCoord>
         get() = runCatching {
@@ -291,6 +298,13 @@ class AppPreferences(private val context: Context) {
         val LAST_EXPIRY_REMINDER_DATE = stringPreferencesKey("last_expiry_reminder_date")
         val REMOTE_PAYMENT_API_URL = stringPreferencesKey("remote_payment_api_url")
         val PAYMENT_API_URL_OVERRIDE = stringPreferencesKey("payment_api_url_override")
+        val PENDING_PAYMENT_ID = stringPreferencesKey("pending_payment_id")
+        val PENDING_PAYMENT_SAVED_AT_MS = longPreferencesKey("pending_payment_saved_at_ms")
+        val PENDING_PAYMENT_PLAN_CODE = stringPreferencesKey("pending_payment_plan_code")
+        val CACHED_REFERRAL_CODE = stringPreferencesKey("cached_referral_code")
+        val CACHED_HAS_REFERRER = booleanPreferencesKey("cached_has_referrer")
+        val CACHED_WALLET_BALANCE_PAISE = longPreferencesKey("cached_wallet_balance_paise")
+        val CACHED_DIRECT_REFERRALS = intPreferencesKey("cached_direct_referrals")
     }
 
     val prefsFlow: Flow<UserPrefs> = context.dataStore.data.map { p ->
@@ -347,7 +361,14 @@ class AppPreferences(private val context: Context) {
             customAppName = p[Keys.CUSTOM_APP_NAME].orEmpty(),
             lastExpiryReminderDate = p[Keys.LAST_EXPIRY_REMINDER_DATE].orEmpty(),
             remotePaymentApiUrl = p[Keys.REMOTE_PAYMENT_API_URL].orEmpty(),
-            paymentApiUrlOverride = p[Keys.PAYMENT_API_URL_OVERRIDE].orEmpty()
+            paymentApiUrlOverride = p[Keys.PAYMENT_API_URL_OVERRIDE].orEmpty(),
+            pendingPaymentId = p[Keys.PENDING_PAYMENT_ID].orEmpty(),
+            pendingPaymentSavedAtMs = p[Keys.PENDING_PAYMENT_SAVED_AT_MS] ?: 0L,
+            pendingPaymentPlanCode = p[Keys.PENDING_PAYMENT_PLAN_CODE].orEmpty(),
+            cachedReferralCode = p[Keys.CACHED_REFERRAL_CODE].orEmpty(),
+            cachedHasReferrer = p[Keys.CACHED_HAS_REFERRER] ?: false,
+            cachedWalletBalancePaise = p[Keys.CACHED_WALLET_BALANCE_PAISE] ?: 0L,
+            cachedDirectReferrals = p[Keys.CACHED_DIRECT_REFERRALS] ?: 0
         )
     }
 
@@ -370,6 +391,13 @@ class AppPreferences(private val context: Context) {
             it.remove(Keys.LAST_SERVER_TIME_MS)
             it.remove(Keys.LAST_SERVER_ELAPSED_MS)
             it.remove(Keys.LAST_ONLINE_CHECK_MS)
+            it.remove(Keys.PENDING_PAYMENT_ID)
+            it.remove(Keys.PENDING_PAYMENT_SAVED_AT_MS)
+            it.remove(Keys.PENDING_PAYMENT_PLAN_CODE)
+            it.remove(Keys.CACHED_REFERRAL_CODE)
+            it.remove(Keys.CACHED_HAS_REFERRER)
+            it.remove(Keys.CACHED_WALLET_BALANCE_PAISE)
+            it.remove(Keys.CACHED_DIRECT_REFERRALS)
         }
     }
 
@@ -632,6 +660,38 @@ class AppPreferences(private val context: Context) {
             val clean = url.trim().trimEnd('/')
             if (clean.isEmpty()) it.remove(Keys.PAYMENT_API_URL_OVERRIDE)
             else it[Keys.PAYMENT_API_URL_OVERRIDE] = clean
+        }
+    }
+
+    suspend fun savePendingPayment(paymentId: String, planCode: String, savedAtMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit {
+            val cleanId = paymentId.trim()
+            if (cleanId.isEmpty()) {
+                it.remove(Keys.PENDING_PAYMENT_ID)
+                it.remove(Keys.PENDING_PAYMENT_SAVED_AT_MS)
+                it.remove(Keys.PENDING_PAYMENT_PLAN_CODE)
+            } else {
+                it[Keys.PENDING_PAYMENT_ID] = cleanId
+                it[Keys.PENDING_PAYMENT_SAVED_AT_MS] = savedAtMs
+                it[Keys.PENDING_PAYMENT_PLAN_CODE] = planCode.trim().lowercase()
+            }
+        }
+    }
+
+    suspend fun clearPendingPayment() {
+        context.dataStore.edit {
+            it.remove(Keys.PENDING_PAYMENT_ID)
+            it.remove(Keys.PENDING_PAYMENT_SAVED_AT_MS)
+            it.remove(Keys.PENDING_PAYMENT_PLAN_CODE)
+        }
+    }
+
+    suspend fun saveCachedReferral(code: String, hasReferrer: Boolean, balancePaise: Long, directReferrals: Int) {
+        context.dataStore.edit {
+            it[Keys.CACHED_REFERRAL_CODE] = code.trim().uppercase()
+            it[Keys.CACHED_HAS_REFERRER] = hasReferrer
+            it[Keys.CACHED_WALLET_BALANCE_PAISE] = balancePaise.coerceAtLeast(0L)
+            it[Keys.CACHED_DIRECT_REFERRALS] = directReferrals.coerceAtLeast(0)
         }
     }
 }
