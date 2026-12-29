@@ -43,6 +43,9 @@ interface SchoolAutoDao {
     @Query("SELECT * FROM students WHERE id = :studentId LIMIT 1")
     suspend fun getStudentById(studentId: String): StudentEntity?
 
+    @Query("SELECT COUNT(*) FROM students WHERE id = :studentId")
+    suspend fun studentExists(studentId: String): Int
+
     @Query("SELECT * FROM students WHERE driverId = :driverId AND deletedAt IS NULL ORDER BY routeOrder ASC, name ASC")
     suspend fun getActiveAndInactiveStudents(driverId: String): List<StudentEntity>
 
@@ -73,6 +76,9 @@ interface SchoolAutoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertGuardians(guardians: List<GuardianEntity>)
+
+    @Query("DELETE FROM guardians WHERE id = :id")
+    suspend fun deleteGuardianById(id: String)
 
     // --- Attendance ---
     @Query("SELECT * FROM attendance WHERE driverId = :driverId AND date = :date AND trip = :trip AND deletedAt IS NULL")
@@ -107,6 +113,9 @@ interface SchoolAutoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAttendanceList(records: List<AttendanceEntity>)
+
+    @Query("DELETE FROM attendance WHERE id = :id")
+    suspend fun deleteAttendanceById(id: String)
 
     // --- Holidays ---
     @Query("SELECT * FROM holidays WHERE driverId = :driverId AND deletedAt IS NULL ORDER BY date DESC")
@@ -240,6 +249,15 @@ interface SchoolAutoDao {
 
     @Query("DELETE FROM sync_outbox WHERE entityType = :entityType AND entityId = :entityId")
     suspend fun deleteOutboxForEntity(entityType: String, entityId: String)
+
+    @Query("DELETE FROM message_log WHERE id = :id")
+    suspend fun deleteMessageLogById(id: String)
+
+    @Query("SELECT COUNT(*) FROM sync_outbox WHERE entityType = 'students' AND entityId = :studentId")
+    suspend fun countStudentOutbox(studentId: String): Int
+
+    @Query("UPDATE sync_outbox SET nextAttemptAtMs = 0, retryCount = 0, lastError = NULL WHERE entityType = 'students' AND entityId = :studentId")
+    suspend fun resetStudentOutboxBackoff(studentId: String)
 
     @Query("UPDATE sync_outbox SET retryCount = :retryCount, nextAttemptAtMs = :nextAttemptAtMs, lastError = :lastError WHERE localId = :localId")
     suspend fun updateOutboxRetry(localId: Long, retryCount: Int, nextAttemptAtMs: Long, lastError: String?)

@@ -19,6 +19,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -33,10 +34,14 @@ import io.ktor.http.isSuccess
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.intOrNull
+
+@Serializable
+private data class IdRow(val id: String)
 
 class SyncRepository(
     private val context: Context,
@@ -447,10 +452,84 @@ class SyncRepository(
             "message_log" to 4,
             "message_templates" to 4
         )
-        val ready = dao.getReadyOutboxItems(nowMs = now, limit = 100)
+        val ready = dao.getReadyOutboxItems(nowMs = now, limit = 150)
             .sortedBy { tableOrder[it.entityType] ?: 10 }
         var firstPushError: Exception? = null
-        for (item in ready) {
+
+        val parentItems = ready.filter { (tableOrder[it.entityType] ?: 10) <= 2 }
+        val studentDependentTypes = setOf("guardians", "attendance", "fee_invoices", "message_log")
+        val dependentItems = ready.filter { it.entityType in studentDependentTypes }
+        val otherItems = ready.filter { (tableOrder[it.entityType] ?: 10) > 2 && it.entityType !in studentDependentTypes }
+
+        // 1a. Push drivers, schools, and students FIRST so parent rows exist on the server
+        for (item in parentItems) {
+            try {
+                pushOutboxItem(item, authUid)
+            } catch (e: Exception) {
+                if (firstPushError == null) firstPushError = e
+            }
+        }
+
+        // 1b. Verify student_id existence on the server before pushing attendance/guardians/invoices/message_log
+        if (dependentItems.isNotEmpty()) {
+            val studentIdByLocalId = dependentItems.associate { item ->
+                val obj = runCatching { json.decodeFromString<JsonObject>(item.payloadJson) }.getOrNull()
+                item.localId to obj?.get("student_id")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            }
+            val neededStudentIds = studentIdByLocalId.values.filterNotNull().distinct()
+            val serverStudentIds = if (neededStudentIds.isNotEmpty()) {
+                runCatching {
+                    neededStudentIds.chunked(100).flatMap { chunk ->
+                        client.from("students")
+                            .select(Columns.list("id")) {
+                                filter { isIn("id", chunk) }
+                            }
+                            .decodeList<IdRow>()
+                            .map { it.id }
+                    }.toMutableSet()
+                }.getOrNull()
+            } else {
+                mutableSetOf()
+            }
+
+            if (serverStudentIds != null) {
+                // Attempt immediate recovery for any student present locally but missing on the server
+                val missingIds = neededStudentIds.filter { it !in serverStudentIds }
+                for (missingId in missingIds) {
+                    val localStudent = dao.getStudentById(missingId)
+                    if (localStudent != null) {
+                        val uploaded = runCatching {
+                            client.from("students").upsert(localStudent.toRemote())
+                            dao.deleteOutboxForEntity("students", missingId)
+                            true
+                        }.getOrDefault(false)
+                        if (uploaded) {
+                            serverStudentIds.add(missingId)
+                        } else {
+                            // Ensure the student is queued immediately for next sync cycle
+                            ensureStudentQueued(localStudent)
+                        }
+                    }
+                }
+            }
+
+            // Push valid child items; prune orphaned rows whose parent student no longer exists anywhere
+            for (item in dependentItems) {
+                val sid = studentIdByLocalId[item.localId]
+                if (serverStudentIds != null && sid != null && sid !in serverStudentIds) {
+                    handleMissingParentStudent(item, sid)
+                    continue
+                }
+                try {
+                    pushOutboxItem(item, authUid)
+                } catch (e: Exception) {
+                    if (firstPushError == null) firstPushError = e
+                }
+            }
+        }
+
+        // 1c. Push remaining items (holidays, expenses, templates, payments)
+        for (item in otherItems) {
             try {
                 pushOutboxItem(item, authUid)
             } catch (e: Exception) {
@@ -512,6 +591,8 @@ class SyncRepository(
                     "Missing permissions on '$schemaName' schema. Re-run the GRANT statements in supabase_schema.sql."
                 }
             }
+            lower.contains("23503") || lower.contains("violates foreign key constraint") ->
+                "A record referenced a missing student on the server. Sync will re-upload valid students and clean up orphaned items automatically."
             lower.contains("jwt") || lower.contains("401") || lower.contains("not authenticated") ->
                 "Session expired — please sign in again to sync."
             lower.contains("unknownhost") || lower.contains("unable to resolve host") || lower.contains("offline") ->
@@ -519,6 +600,58 @@ class SyncRepository(
             raw.isBlank() -> "Sync failed — tap Retry"
             else -> raw.lines().first().take(160)
         }
+    }
+
+    private suspend fun ensureStudentQueued(student: com.example.data.local.StudentEntity) {
+        if (dao.countStudentOutbox(student.id) > 0) {
+            dao.resetStudentOutboxBackoff(student.id)
+        } else {
+            dao.enqueueOutbox(
+                SyncOutboxEntity(
+                    entityType = "students",
+                    entityId = student.id,
+                    operation = "upsert",
+                    payloadJson = json.encodeToString(student.toRemote()),
+                    expectedVersion = (student.version - 1).coerceAtLeast(0),
+                    createdAtMs = MoneyAndDates.nowMs(),
+                    nextAttemptAtMs = 0L
+                )
+            )
+        }
+    }
+
+    /**
+     * Handles a child record (attendance/guardians/fee_invoices/message_log) whose parent
+     * student_id is missing on Supabase:
+     *  - If the student still exists locally -> re-queue the student so both sync next cycle.
+     *  - If the student was hard-deleted locally & remotely -> drop the orphaned outbox item
+     *    (and prune orphaned attendance/guardian/message rows) so sync never loops 409 forever.
+     */
+    private suspend fun handleMissingParentStudent(item: SyncOutboxEntity, studentId: String) {
+        val localStudent = dao.getStudentById(studentId)
+        if (localStudent != null) {
+            ensureStudentQueued(localStudent)
+            dao.updateOutboxRetry(
+                localId = item.localId,
+                retryCount = item.retryCount + 1,
+                nextAttemptAtMs = MoneyAndDates.nowMs() + 15_000L,
+                lastError = "Waiting for student record to finish syncing"
+            )
+        } else {
+            when (item.entityType) {
+                "attendance" -> dao.deleteAttendanceById(item.entityId)
+                "guardians" -> dao.deleteGuardianById(item.entityId)
+                "message_log" -> dao.deleteMessageLogById(item.entityId)
+            }
+            dao.deleteOutboxItem(item.localId)
+        }
+    }
+
+    private fun isStudentForeignKeyError(e: Throwable): Boolean {
+        val msg = e.message.orEmpty().lowercase()
+        return msg.contains("student_id_fkey") ||
+            (msg.contains("23503") && msg.contains("student")) ||
+            (msg.contains("violates foreign key constraint") && msg.contains("student"))
     }
 
     private suspend fun pushOutboxItem(item: SyncOutboxEntity, authUid: String) {
@@ -574,6 +707,15 @@ class SyncRepository(
             }
             dao.deleteOutboxItem(item.localId)
         } catch (e: Exception) {
+            // Race-condition safety net: if student was deleted right before upsert, clean up or re-queue student instead of looping 409
+            if (isStudentForeignKeyError(e) && item.entityType in setOf("attendance", "guardians", "fee_invoices", "message_log")) {
+                val obj = runCatching { json.decodeFromString<JsonObject>(item.payloadJson) }.getOrNull()
+                val sid = obj?.get("student_id")?.jsonPrimitive?.content
+                if (!sid.isNullOrBlank()) {
+                    handleMissingParentStudent(item, sid)
+                    return
+                }
+            }
             val nextRetry = item.retryCount + 1
             val delay = InvoiceEngine.computeSyncBackoffMs(nextRetry)
             dao.updateOutboxRetry(
