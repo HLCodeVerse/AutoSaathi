@@ -1046,7 +1046,10 @@ private fun SchoolAutoShell(
                             referralBonusDays = planConfig.referralBonusDays,
                             hasPendingSubscriptionPayment = hasPendingSubPayment,
                             walletBalancePaise = referralInfo.balancePaise,
-                            onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn }
+                            onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn },
+                            entitlements = entitlements,
+                            onDownloadUpdate = vm::downloadAndInstallUpdate,
+                            onInstallUpdate = vm::installDownloadedApk
                         )
                     }
                     }

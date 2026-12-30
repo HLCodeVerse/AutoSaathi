@@ -15,11 +15,13 @@ import com.example.data.local.SyncConflictEntity
 import com.example.data.local.SyncOutboxEntity
 import com.example.domain.InvoiceEngine
 import com.example.domain.MoneyAndDates
+import io.github.jan.supabase.auth.SignOutScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
+import kotlinx.coroutines.withTimeoutOrNull
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -58,6 +60,8 @@ class SyncRepository(
     private val client get() = SupabaseClientProvider.client
     private val json = SupabaseClientProvider.json
     @Volatile private var driverRowConfirmedForUid: String? = null
+    @Volatile var isSigningOut: Boolean = false
+        private set
 
     fun isNetworkAvailable(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
@@ -66,9 +70,13 @@ class SyncRepository(
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    suspend fun ensureActiveSession(): Boolean {
+    suspend fun ensureActiveSession(allowAutoRestore: Boolean = false): Boolean {
+        if (isSigningOut) return false
+        val hasLocalDriver = !prefs.current().driverId.isNullOrBlank()
+        if (!hasLocalDriver && !allowAutoRestore) return false
         return runCatching {
             SupabaseClientProvider.restoreSavedSessionIfPresent()
+            if (isSigningOut) return@runCatching false
             val session = client.auth.currentSessionOrNull() ?: return@runCatching false
             val nowSec = System.currentTimeMillis() / 1000L
             val expSec = session.expiresAt.epochSeconds
@@ -78,11 +86,12 @@ class SyncRepository(
                     return@runCatching false
                 }
             }
+            if (isSigningOut) return@runCatching false
             val activeSession = client.auth.currentSessionOrNull() ?: return@runCatching false
             if (activeSession.accessToken.isBlank()) return@runCatching false
             val uid = client.auth.currentUserOrNull()?.id ?: activeSession.user?.id
             if (uid.isNullOrBlank()) return@runCatching false
-            if (prefs.current().driverId == null) {
+            if (allowAutoRestore && prefs.current().driverId == null && !isSigningOut) {
                 prefs.setSession(uid, activeSession.user?.email.orEmpty())
             }
             true
@@ -429,13 +438,26 @@ class SyncRepository(
     }
 
     suspend fun signOut(clearLocal: Boolean = false) {
-        val driverId = prefs.current().driverId
-        driverRowConfirmedForUid = null
-        runCatching { client.auth.signOut() }
-        if (clearLocal && driverId != null) {
-            dao.clearDriverData(driverId)
+        isSigningOut = true
+        try {
+            val driverId = prefs.current().driverId
+            driverRowConfirmedForUid = null
+            // Clear local session preferences immediately so the UI transitions straight to sign-in
+            prefs.clearSession()
+            if (isNetworkAvailable()) {
+                withTimeoutOrNull(2_000L) {
+                    runCatching { client.auth.signOut(SignOutScope.LOCAL) }
+                }
+            }
+            SupabaseClientProvider.clearSavedSession()
+            if (clearLocal && driverId != null) {
+                dao.clearDriverData(driverId)
+            }
+        } finally {
+            runCatching { SupabaseClientProvider.clearSavedSession() }
+            runCatching { prefs.clearSession() }
+            isSigningOut = false
         }
-        prefs.clearSession()
     }
 
     suspend fun submitSubscriptionUtr(

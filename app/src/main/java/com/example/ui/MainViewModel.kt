@@ -200,6 +200,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
     private var lastAutoSyncAttemptMs = 0L
     private var liveSyncJob: Job? = null
+    @Volatile private var isAppInForeground = false
     private val knownPaymentStatuses = mutableMapOf<String, String>()
     private var hasSeededPaymentStatuses = false
     private val connectivityManager =
@@ -254,7 +255,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_isOnline.value) {
                 runCatching { syncRepo.refreshAdminConfig() }
             }
-            val restored = syncRepo.ensureActiveSession()
+            val restored = syncRepo.ensureActiveSession(allowAutoRestore = true)
             if (_isOnline.value && (restored || prefs.value.driverId != null)) {
                 lastAutoSyncAttemptMs = SystemClock.elapsedRealtime()
                 syncNow(silent = true)
@@ -277,17 +278,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Pauses automatically when the app moves to the background.
      */
     fun setAppForeground(isForeground: Boolean) {
+        isAppInForeground = isForeground
         if (!isForeground) {
             liveSyncJob?.cancel()
             liveSyncJob = null
             return
         }
-        if (liveSyncJob?.isActive == true) return
+        ensureLiveSyncRunning()
+    }
+
+    private fun ensureLiveSyncRunning() {
+        if (!isAppInForeground || liveSyncJob?.isActive == true) return
         liveSyncJob = viewModelScope.launch {
             var tick = 0
             while (isActive) {
                 val driverId = prefs.value.driverId
-                if (_isOnline.value && !driverId.isNullOrBlank()) {
+                if (!syncRepo.isSigningOut && _isOnline.value && !driverId.isNullOrBlank()) {
                     if (tick % 3 == 0) {
                         // Full delta sync (students, attendance, fees, expenses, schools, plans, subscription)
                         syncNow(silent = true)
@@ -693,6 +699,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             syncRepo.signIn(email, password)
                 .onSuccess {
                     _pinUnlocked.value = true
+                    ensureLiveSyncRunning()
                     SyncWorker.enqueueImmediate(app)
                 }
                 .onFailure { _authError.value = it.message ?: "Sign-in failed" }
@@ -719,6 +726,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             syncRepo.signUp(name, email, password)
                 .onSuccess {
                     _pinUnlocked.value = true
+                    ensureLiveSyncRunning()
                     SyncWorker.enqueueImmediate(app)
                 }
                 .onFailure { _authError.value = it.message ?: "Sign-up failed" }
@@ -867,6 +875,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     currentActiveOtp = null
                     otpCooldownJob?.cancel()
                     otpCooldownSeconds.value = 0
+                    ensureLiveSyncRunning()
                     SyncWorker.enqueueImmediate(app)
                 }
                 .onFailure {
@@ -895,11 +904,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout(clearLocal: Boolean = false) {
+        liveSyncJob?.cancel()
+        liveSyncJob = null
+        otpCooldownJob?.cancel()
+        otpCooldownJob = null
         viewModelScope.launch {
-            syncRepo.signOut(clearLocal)
+            _isSyncing.value = false
+            _authBusy.value = false
+            _authError.value = null
+            phoneAuthStep.value = PhoneAuthStep.ENTER_PHONE
+            pendingPhone.value = ""
+            pendingDriverName.value = ""
+            phoneAuthBusy.value = false
+            phoneAuthError.value = null
+            phoneAuthSuccessNotice.value = null
+            phoneAuthNotRegistered.value = false
+            otpCooldownSeconds.value = 0
+            currentActiveOtp = null
+            otpExpiresAtMs = 0L
             _pinUnlocked.value = false
             _paymentOutcome.value = null
             activeCheckoutAttempt = null
+            activeEdgePaymentId = null
+            pendingRazorpayOrderId = null
+            _razorpayBusy.value = false
+            _razorpayProcessingPaymentId.value = null
+            _razorpayError.value = null
+            _razorpayStatusText.value = null
+            _razorpaySuccessMessage.value = null
+            _checkoutNotice.value = null
+            _referralInfo.value = ReferralInfo()
+            _walletTransactions.value = emptyList()
+            knownPaymentStatuses.clear()
+            hasSeededPaymentStatuses = false
+            syncRepo.signOut(clearLocal)
+            toast("Signed out")
         }
     }
 

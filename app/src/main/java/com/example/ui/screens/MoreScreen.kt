@@ -91,17 +91,22 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.local.DriverEntity
+import com.example.data.remote.AppUpdateInfo
 import com.example.data.remote.UpdateUiState
 import com.example.domain.IntentHelpers
+import com.example.domain.PlanEntitlements
 import com.example.domain.SubscriptionEvaluation
 import com.example.domain.SyncStatusState
 import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.EditorialTopBar
 import com.example.ui.components.ObsidianPillButton
+import com.example.ui.components.PlanDetailsHighlightCard
 import com.example.ui.theme.LocalSchoolAutoColors
 import com.example.ui.theme.LocalStrings
+import java.io.File
 
 /**
  * Clean, minimal More / Profile screen aligned with Reference Image 1:
@@ -157,7 +162,10 @@ fun MoreScreen(
     hasPendingSubscriptionPayment: Boolean = false,
     onOpenAttendance: () -> Unit = {},
     walletBalancePaise: Long = 0L,
-    onOpenReferAndEarn: () -> Unit = {}
+    onOpenReferAndEarn: () -> Unit = {},
+    entitlements: PlanEntitlements? = null,
+    onDownloadUpdate: (AppUpdateInfo) -> Unit = {},
+    onInstallUpdate: (File) -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -319,38 +327,32 @@ fun MoreScreen(
                             }
                         }
 
-                        // Compact Plan + Sync pills (replaces giant countdown clock)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CompactStatusPill(
-                                label = planShortText,
-                                dotColor = planDotColor,
-                                containerColor = if (isExpired) c.redBg else MaterialTheme.colorScheme.surface,
-                                contentColor = if (isExpired) c.red else MaterialTheme.colorScheme.onSurface,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenSubscription()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("more_plan_timer_card")
-                            )
-                            CompactStatusPill(
-                                label = syncPillText,
-                                dotColor = syncDotColor,
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOpenSyncSheet()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("more_sync_status_row")
-                            )
-                        }
+                        // Sync status pill
+                        CompactStatusPill(
+                            label = syncPillText,
+                            dotColor = syncDotColor,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenSyncSheet()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("more_sync_status_row")
+                        )
+
+                        // Full Plan Details spotlight card (moved from Settings)
+                        PlanDetailsHighlightCard(
+                            eval = subscriptionEval,
+                            activePlanCode = activePlanCode,
+                            activePlanName = activePlanName,
+                            entitlements = entitlements,
+                            onOpenSubscription = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenSubscription()
+                            }
+                        )
                     }
                 }
 
@@ -365,7 +367,11 @@ fun MoreScreen(
                         Surface(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onCheckUpdates()
+                                when (updateState) {
+                                    is UpdateUiState.Available -> onDownloadUpdate(updateState.info)
+                                    is UpdateUiState.ReadyToInstall -> onInstallUpdate(updateState.apkFile)
+                                    else -> onCheckUpdates()
+                                }
                             },
                             shape = RoundedCornerShape(18.dp),
                             color = c.accentSoft,
@@ -379,7 +385,11 @@ fun MoreScreen(
                                 showBadge = true,
                                 onClick = {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCheckUpdates()
+                                    when (updateState) {
+                                        is UpdateUiState.Available -> onDownloadUpdate(updateState.info)
+                                        is UpdateUiState.ReadyToInstall -> onInstallUpdate(updateState.apkFile)
+                                        else -> onCheckUpdates()
+                                    }
                                 }
                             )
                         }
@@ -592,6 +602,40 @@ fun MoreScreen(
                             modifier = Modifier.testTag("more_settings_row")
                         )
                         MinimalDivider()
+                        val updateTrailing = when (updateState) {
+                            UpdateUiState.Checking -> "Checking…"
+                            is UpdateUiState.UpToDate -> "Up to date"
+                            is UpdateUiState.Available -> "v${updateState.info.versionName} ready"
+                            is UpdateUiState.Downloading -> "${updateState.progressPercent}%"
+                            is UpdateUiState.ReadyToInstall -> "Install"
+                            is UpdateUiState.Error -> "Retry"
+                            UpdateUiState.Idle -> "v${BuildConfig.VERSION_NAME}"
+                        }
+                        val updateTrailingColor = when (updateState) {
+                            is UpdateUiState.UpToDate, is UpdateUiState.ReadyToInstall -> c.green
+                            is UpdateUiState.Available -> c.amber
+                            is UpdateUiState.Downloading -> c.accent
+                            is UpdateUiState.Error -> c.red
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        MinimalRowItem(
+                            title = "App Updates",
+                            trailingValue = updateTrailing,
+                            trailingColor = updateTrailingColor,
+                            accentTint = if (updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall) c.accent else null,
+                            showBadge = updateState is UpdateUiState.Available || updateState is UpdateUiState.ReadyToInstall,
+                            icon = Icons.Rounded.SystemUpdate,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                when (updateState) {
+                                    is UpdateUiState.Available -> onDownloadUpdate(updateState.info)
+                                    is UpdateUiState.ReadyToInstall -> onInstallUpdate(updateState.apkFile)
+                                    else -> onCheckUpdates()
+                                }
+                            },
+                            modifier = Modifier.testTag("more_app_updates_row")
+                        )
+                        MinimalDivider()
                         MinimalRowItem(
                             title = "Help & About",
                             icon = Icons.Rounded.HelpOutline,
@@ -697,7 +741,7 @@ fun MoreScreen(
                     if (syncStatus.pendingCount > 0) {
                         "${syncStatus.pendingCount} unsynced change(s) will stay safe on this phone."
                     } else {
-                        "You'll need your email and password to sign back in."
+                        "You'll need your mobile number or email to sign back in."
                     }
                 )
             },

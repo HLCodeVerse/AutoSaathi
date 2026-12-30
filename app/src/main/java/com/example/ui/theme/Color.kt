@@ -90,3 +90,14 @@ val SaffronPrimary = EmberOrange
 val SaffronContainerLight = EmberOrangeSoftLight
 val SaffronContainerDark = EmberOrangeSoftDark
 val SaffronDarkPrimary = EmberOrangeDarkPrimary
+
+// Auto Yellow Theme Palette (sunlit gold with crisp obsidian dark ink)
+val AutoYellowThemePrimary = Color(0xFFE5A000)
+val AutoYellowThemeBright = Color(0xFFFACC15)
+val AutoYellowThemeDeep = Color(0xFFB47800)
+val AutoYellowThemeContainerLight = Color(0xFFFEF3C7)
+val AutoYellowThemeOnContainerLight = Color(0xFF5C3A00)
+val AutoYellowThemeContainerDark = Color(0xFF3A2D05)
+val AutoYellowThemeDarkPrimary = Color(0xFFFACC15)
+val AutoYellowThemeOnContainerDark = Color(0xFFFEF08A)
+

@@ -114,4 +114,21 @@ object SupabaseClientProvider {
         if (!sm.hasValidSavedSession()) return false
         return runCatching { auth.loadFromStorage() }.getOrDefault(false)
     }
+
+    /**
+     * Immediately removes any persisted Supabase session from disk and clears in-memory auth state.
+     * Guarantees sign-out succeeds even when offline or when remote logout fails.
+     */
+    suspend fun clearSavedSession() {
+        prefsSessionManager?.deleteSession()
+        runCatching {
+            val sp = appContext?.getSharedPreferences("autosaathi_auth_session", Context.MODE_PRIVATE)
+            sp?.edit()?.remove("supabase_user_session")?.commit()
+        }
+        runCatching {
+            val auth = client.auth
+            auth.awaitInitialization()
+            auth.clearSession()
+        }
+    }
 }

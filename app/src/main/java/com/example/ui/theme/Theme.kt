@@ -127,6 +127,35 @@ private fun buildLightScheme(style: AppThemeStyle): ColorScheme = when (style) {
         errorContainer = AbsentDueRedBgLight,
         onErrorContainer = AbsentDueRed
     )
+    AppThemeStyle.AUTO_YELLOW -> lightColorScheme(
+        primary = AutoYellowThemePrimary,
+        onPrimary = ObsidianInk,
+        primaryContainer = AutoYellowThemeContainerLight,
+        onPrimaryContainer = AutoYellowThemeOnContainerLight,
+        secondary = ObsidianInk,
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFFF6EED0),
+        onSecondaryContainer = ObsidianInk,
+        tertiary = PresentPaidGreen,
+        onTertiary = Color.White,
+        background = Color(0xFFFFFCF2),
+        onBackground = TextPrimaryLight,
+        surface = CrispCardLight,
+        onSurface = TextPrimaryLight,
+        surfaceVariant = Color(0xFFF7F2DF),
+        onSurfaceVariant = TextSecondaryLight,
+        surfaceContainerLowest = CrispCardLight,
+        surfaceContainerLow = CrispCardLight,
+        surfaceContainer = CrispCardLight,
+        surfaceContainerHigh = Color(0xFFF9F4E2),
+        surfaceContainerHighest = Color(0xFFF0E8CC),
+        outline = Color(0xFFE8DFBE),
+        outlineVariant = Color(0xFFF1EBD6),
+        error = AbsentDueRed,
+        onError = Color.White,
+        errorContainer = AbsentDueRedBgLight,
+        onErrorContainer = AbsentDueRed
+    )
     AppThemeStyle.EMERALD_MINT -> lightColorScheme(
         primary = EmeraldPrimary,
         onPrimary = Color.White,
@@ -246,6 +275,35 @@ private fun buildDarkScheme(style: AppThemeStyle): ColorScheme = when (style) {
         errorContainer = AbsentDueRedBgDark,
         onErrorContainer = AbsentDueRedDarkText
     )
+    AppThemeStyle.AUTO_YELLOW -> darkColorScheme(
+        primary = AutoYellowThemeDarkPrimary,
+        onPrimary = Color(0xFF171204),
+        primaryContainer = AutoYellowThemeContainerDark,
+        onPrimaryContainer = AutoYellowThemeOnContainerDark,
+        secondary = Color(0xFFFBF7E6),
+        onSecondary = ObsidianInk,
+        secondaryContainer = Color(0xFF2B2514),
+        onSecondaryContainer = Color(0xFFFBF7E6),
+        tertiary = PresentPaidGreenDarkText,
+        onTertiary = ObsidianInk,
+        background = Color(0xFF110F08),
+        onBackground = TextPrimaryDark,
+        surface = Color(0xFF1A160C),
+        onSurface = TextPrimaryDark,
+        surfaceVariant = Color(0xFF252012),
+        onSurfaceVariant = TextSecondaryDark,
+        surfaceContainerLowest = Color(0xFF110F08),
+        surfaceContainerLow = Color(0xFF1A160C),
+        surfaceContainer = Color(0xFF1A160C),
+        surfaceContainerHigh = Color(0xFF252012),
+        surfaceContainerHighest = Color(0xFF332C18),
+        outline = Color(0xFF3B331C),
+        outlineVariant = Color(0xFF2A2413),
+        error = AbsentDueRedDarkText,
+        onError = ObsidianInk,
+        errorContainer = AbsentDueRedBgDark,
+        onErrorContainer = AbsentDueRedDarkText
+    )
     AppThemeStyle.EMERALD_MINT -> darkColorScheme(
         primary = EmeraldDarkPrimary,
         onPrimary = Color(0xFF022C22),
@@ -332,16 +390,19 @@ fun SchoolAutoTheme(
 
     val heroBannerLight = when (themeStyle) {
         AppThemeStyle.CLASSIC_AUTO, AppThemeStyle.SUNSET_SAFFRON -> ObsidianInk
+        AppThemeStyle.AUTO_YELLOW -> Color(0xFF1E1908)
         AppThemeStyle.EMERALD_MINT -> Color(0xFF0D231C)
         AppThemeStyle.ROYAL_INDIGO -> Color(0xFF0F1B33)
     }
     val heroBannerDark = when (themeStyle) {
         AppThemeStyle.CLASSIC_AUTO, AppThemeStyle.SUNSET_SAFFRON -> Color(0xFF171715)
+        AppThemeStyle.AUTO_YELLOW -> Color(0xFF1B170A)
         AppThemeStyle.EMERALD_MINT -> Color(0xFF10241E)
         AppThemeStyle.ROYAL_INDIGO -> Color(0xFF131D30)
     }
     val emberPair = when (themeStyle) {
         AppThemeStyle.CLASSIC_AUTO, AppThemeStyle.SUNSET_SAFFRON -> EmberOrangeBright to EmberOrangeDeep
+        AppThemeStyle.AUTO_YELLOW -> AutoYellowThemeBright to AutoYellowThemeDeep
         AppThemeStyle.EMERALD_MINT -> Color(0xFF18B884) to Color(0xFF0B5C41)
         AppThemeStyle.ROYAL_INDIGO -> Color(0xFF4F82FF) to Color(0xFF183FB3)
     }
@@ -379,7 +440,7 @@ fun SchoolAutoTheme(
             navBarActiveContent = scheme.primary,
             navBarInactiveContent = scheme.onSurfaceVariant,
             action = scheme.primary,
-            onAction = Color(0xFF141413),
+            onAction = scheme.onPrimary,
             emberBright = emberPair.first,
             emberDeep = emberPair.second,
             obsidian = Color(0xFF141413),
@@ -392,7 +453,7 @@ fun SchoolAutoTheme(
         SchoolAutoColors(
             isDark = false,
             accent = scheme.primary,
-            onAccent = Color.White,
+            onAccent = scheme.onPrimary,
             accentSoft = scheme.primaryContainer,
             accentBorder = scheme.primary.copy(alpha = 0.22f),
             green = PresentPaidGreen,
@@ -412,7 +473,7 @@ fun SchoolAutoTheme(
             navBarActiveContent = scheme.primary,
             navBarInactiveContent = TextSecondaryLight,
             action = scheme.primary,
-            onAction = Color.White,
+            onAction = scheme.onPrimary,
             emberBright = emberPair.first,
             emberDeep = emberPair.second,
             obsidian = ObsidianInk,

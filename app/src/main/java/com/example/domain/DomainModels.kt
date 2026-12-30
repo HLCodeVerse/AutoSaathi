@@ -26,6 +26,7 @@ enum class ThemeMode(val code: String) {
 
 enum class AppThemeStyle(val code: String, val label: String) {
     CLASSIC_AUTO("classic_auto", "Forest & Auto"),
+    AUTO_YELLOW("auto_yellow", "Auto Yellow"),
     EMERALD_MINT("emerald_mint", "Emerald Mint"),
     ROYAL_INDIGO("royal_indigo", "Royal Indigo"),
     SUNSET_SAFFRON("sunset_saffron", "Sunset Saffron");
