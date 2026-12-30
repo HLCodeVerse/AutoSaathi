@@ -56,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -152,7 +153,7 @@ fun AuthScreen(
     errorText: String?,
     onSelectLanguage: (AppLanguage) -> Unit = {},
     onSignIn: (String, String) -> Unit,
-    onSignUp: (String, String, String) -> Unit,
+    onSignUp: (name: String, email: String, password: String, phone: String, vehicleNo: String, upiId: String, languageCode: String) -> Unit,
     onClearError: () -> Unit,
     phoneAuthStep: PhoneAuthStep = PhoneAuthStep.ENTER_PHONE,
     pendingPhone: String = "",
@@ -165,7 +166,7 @@ fun AuthScreen(
     onRequestWhatsAppOtp: (String, String) -> Unit = { _, _ -> },
     onVerifyWhatsAppOtp: (String) -> Unit = {},
     onResendWhatsAppOtp: () -> Unit = {},
-    onRegisterDriver: (String, String, String) -> Unit = { _, _, _ -> },
+    onRegisterDriver: (name: String, phone: String, vehicleNo: String, upiId: String, languageCode: String) -> Unit = { _, _, _, _, _ -> },
     onBackToPhone: () -> Unit = {},
     onClearPhoneError: () -> Unit = {}
 ) {
@@ -187,6 +188,7 @@ fun AuthScreen(
     var phoneInput by remember { mutableStateOf("") }
     var driverNameInput by remember { mutableStateOf("") }
     var regVehicleNo by remember { mutableStateOf("") }
+    var regUpiId by remember { mutableStateOf("") }
     var otpInput by remember { mutableStateOf("") }
 
     // Email auth state
@@ -242,8 +244,19 @@ fun AuthScreen(
     val submitEmailAction = {
         focusManager.clearFocus()
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (isRegister) onSignUp(driverNameInput.trim(), email.trim(), password)
-        else onSignIn(email.trim(), password)
+        if (isRegister) {
+            onSignUp(
+                driverNameInput.trim(),
+                email.trim(),
+                password,
+                PhoneNumberHelper.normalizeTo10Digits(phoneInput),
+                regVehicleNo.trim().uppercase(),
+                regUpiId.trim(),
+                selectedLanguage.code
+            )
+        } else {
+            onSignIn(email.trim(), password)
+        }
     }
 
     val sendOtpAction = {
@@ -581,7 +594,7 @@ fun AuthScreen(
                                     OutlinedTextField(
                                         value = driverNameInput,
                                         onValueChange = { driverNameInput = it; onClearPhoneError() },
-                                        label = { Text("Full name") },
+                                        label = { Text("Full name *") },
                                         placeholder = { Text("Ramesh Sahu") },
                                         leadingIcon = {
                                             Icon(
@@ -607,7 +620,7 @@ fun AuthScreen(
                                             phoneInput = PhoneNumberHelper.normalizeTo10Digits(raw)
                                             onClearPhoneError()
                                         },
-                                        label = { Text("Mobile number") },
+                                        label = { Text("Mobile number *") },
                                         placeholder = { Text("98765 43210") },
                                         leadingIcon = {
                                             Row(
@@ -660,7 +673,7 @@ fun AuthScreen(
                                     OutlinedTextField(
                                         value = regVehicleNo,
                                         onValueChange = { regVehicleNo = it.uppercase(); onClearPhoneError() },
-                                        label = { Text("Vehicle number (optional)") },
+                                        label = { Text("Vehicle number *") },
                                         placeholder = { Text("OD-02-AB-1234") },
                                         leadingIcon = {
                                             Icon(
@@ -670,14 +683,48 @@ fun AuthScreen(
                                         },
                                         keyboardOptions = KeyboardOptions(
                                             keyboardType = KeyboardType.Text,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        singleLine = true,
+                                        colors = fieldColors,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("auth_reg_vehicle_input")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = regUpiId,
+                                        onValueChange = { regUpiId = it.trim(); onClearPhoneError() },
+                                        label = { Text("UPI ID (optional)") },
+                                        placeholder = { Text("name@upi") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AccountBalanceWallet,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Email,
                                             imeAction = ImeAction.Done
                                         ),
                                         keyboardActions = KeyboardActions(
                                             onDone = {
-                                                if (!phoneAuthBusy && phoneInput.length == 10 && driverNameInput.trim().isNotBlank()) {
+                                                if (
+                                                    !phoneAuthBusy &&
+                                                    driverNameInput.trim().length >= 2 &&
+                                                    phoneInput.length == 10 &&
+                                                    regVehicleNo.trim().length >= 4
+                                                ) {
                                                     focusManager.clearFocus()
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onRegisterDriver(driverNameInput.trim(), phoneInput, regVehicleNo.trim())
+                                                    onRegisterDriver(
+                                                        driverNameInput.trim(),
+                                                        phoneInput,
+                                                        regVehicleNo.trim().uppercase(),
+                                                        regUpiId.trim(),
+                                                        selectedLanguage.code
+                                                    )
                                                 }
                                             }
                                         ),
@@ -686,7 +733,7 @@ fun AuthScreen(
                                         shape = RoundedCornerShape(16.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .testTag("auth_reg_vehicle_input")
+                                            .testTag("auth_reg_upi_input")
                                     )
 
                                     AnimatedVisibility(visible = !phoneAuthSuccessNotice.isNullOrBlank()) {
@@ -734,13 +781,22 @@ fun AuthScreen(
 
                                     Spacer(Modifier.height(6.dp))
 
-                                    val canRegister = phoneInput.length == 10 && driverNameInput.trim().isNotBlank() && !phoneAuthBusy
+                                    val canRegister = phoneInput.length == 10 &&
+                                        driverNameInput.trim().length >= 2 &&
+                                        regVehicleNo.trim().length >= 4 &&
+                                        !phoneAuthBusy
                                     Surface(
                                         onClick = {
                                             if (canRegister) {
                                                 focusManager.clearFocus()
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onRegisterDriver(driverNameInput.trim(), phoneInput, regVehicleNo.trim())
+                                                onRegisterDriver(
+                                                    driverNameInput.trim(),
+                                                    phoneInput,
+                                                    regVehicleNo.trim().uppercase(),
+                                                    regUpiId.trim(),
+                                                    selectedLanguage.code
+                                                )
                                             }
                                         },
                                         enabled = canRegister,
@@ -1171,6 +1227,33 @@ fun AuthScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
+                                AnimatedVisibility(visible = !phoneAuthSuccessNotice.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = positiveGreen.copy(alpha = if (c.isDark) 0.14f else 0.10f),
+                                        border = BorderStroke(1.dp, positiveGreen.copy(alpha = 0.30f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = positiveGreen,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = phoneAuthSuccessNotice.orEmpty(),
+                                                color = positiveGreen,
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                    }
+                                }
+
                                 AnimatedVisibility(visible = !phoneAuthError.isNullOrBlank()) {
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
@@ -1336,7 +1419,7 @@ fun AuthScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     val textColor by animateColorAsState(
-                                        targetValue = if (!isRegister) Color.White else muted,
+                                        targetValue = if (!isRegister) (if (c.isDark) c.onAccent else Color.White) else muted,
                                         animationSpec = tween(180),
                                         label = "signInText"
                                     )
@@ -1369,7 +1452,7 @@ fun AuthScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     val textColor by animateColorAsState(
-                                        targetValue = if (isRegister) Color.White else muted,
+                                        targetValue = if (isRegister) (if (c.isDark) c.onAccent else Color.White) else muted,
                                         animationSpec = tween(180),
                                         label = "registerText"
                                     )
@@ -1397,19 +1480,116 @@ fun AuthScreen(
                                 enter = expandVertically(tween(240)) + fadeIn(tween(200)),
                                 exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
                             ) {
-                                OutlinedTextField(
-                                    value = driverNameInput,
-                                    onValueChange = { driverNameInput = it; onClearError() },
-                                    label = { Text(s.driverName) },
-                                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                    singleLine = true,
-                                    colors = fieldColors,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("auth_name_input")
-                                )
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = driverNameInput,
+                                        onValueChange = { driverNameInput = it; onClearError() },
+                                        label = { Text("${s.driverName} *") },
+                                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                        singleLine = true,
+                                        colors = fieldColors,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("auth_name_input")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = phoneInput,
+                                        onValueChange = { raw ->
+                                            phoneInput = PhoneNumberHelper.normalizeTo10Digits(raw)
+                                            onClearError()
+                                        },
+                                        label = { Text("Mobile number *") },
+                                        placeholder = { Text("98765 43210") },
+                                        leadingIcon = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(start = 12.dp, end = 6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Phone,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = "+91",
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(1.dp)
+                                                        .height(20.dp)
+                                                        .background(if (c.isDark) c.cardBorder else Color(0xFFDCDCD7))
+                                                )
+                                            }
+                                        },
+                                        trailingIcon = {
+                                            IconButton(onClick = { openPhoneNumberPicker() }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.SimCard,
+                                                    contentDescription = "Use device number",
+                                                    tint = muted
+                                                )
+                                            }
+                                        },
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Phone,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        singleLine = true,
+                                        colors = fieldColors,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("auth_email_reg_phone_input")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = regVehicleNo,
+                                        onValueChange = { regVehicleNo = it.uppercase(); onClearError() },
+                                        label = { Text("Vehicle number *") },
+                                        placeholder = { Text("OD-02-AB-1234") },
+                                        leadingIcon = { Icon(Icons.Rounded.Shield, contentDescription = null) },
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Text,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        singleLine = true,
+                                        colors = fieldColors,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("auth_email_reg_vehicle_input")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = regUpiId,
+                                        onValueChange = { regUpiId = it.trim(); onClearError() },
+                                        label = { Text("UPI ID (optional)") },
+                                        placeholder = { Text("name@upi") },
+                                        leadingIcon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null) },
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Email,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        singleLine = true,
+                                        colors = fieldColors,
+                                        shape = RoundedCornerShape(16.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("auth_email_reg_upi_input")
+                                    )
+                                }
                             }
 
                             OutlinedTextField(
@@ -1536,7 +1716,7 @@ fun AuthScreen(
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                                 contentDescription = null,
-                                                tint = Color.White,
+                                                tint = ctaContent,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }

@@ -30,7 +30,40 @@ data class RemoteDriver(
     @SerialName("updated_at") val updatedAt: Long = 0L,
     @SerialName("deleted_at") val deletedAt: Long? = null,
     val version: Int = 1,
-    @SerialName("sync_cursor") val syncCursor: Long? = null
+    @SerialName("sync_cursor") val syncCursor: Long? = null,
+    @SerialName("is_approved") val isApproved: Boolean = true
+)
+
+/**
+ * Write payload containing only guaranteed core columns in `autosaathi.drivers`.
+ * Intentionally omits `sync_cursor` (server-managed by trigger/sequence) and newer
+ * optional columns so upserts never fail with 23502 or PGRST204 before migration.
+ */
+@Serializable
+data class RemoteDriverUpsert(
+    val id: String,
+    val name: String = "",
+    val phone: String = "",
+    @SerialName("vehicle_no") val vehicleNo: String = "",
+    @SerialName("upi_id") val upiId: String = "",
+    val language: String = "or",
+    @SerialName("created_at") val createdAt: Long = 0L,
+    @SerialName("updated_at") val updatedAt: Long = 0L,
+    @SerialName("deleted_at") val deletedAt: Long? = null,
+    val version: Int = 1
+)
+
+@Serializable
+data class PhoneEligibilityRpcParams(
+    @SerialName("p_phone") val phone: String
+)
+
+@Serializable
+data class PhoneEligibilityRpcResponse(
+    val exists: Boolean = false,
+    @SerialName("is_approved") val isApproved: Boolean = true,
+    @SerialName("is_blocked") val isBlocked: Boolean = false,
+    @SerialName("is_deleted") val isDeleted: Boolean = false
 )
 
 @Serializable
@@ -336,6 +369,8 @@ private fun parseIsoToMs(iso: String?): Long? {
 
 // --- Mappers ---
 fun DriverEntity.toRemote() = RemoteDriver(id, name, phone, vehicleNo, upiId, language, createdAt, updatedAt, deletedAt, version)
+fun DriverEntity.toRemoteUpsert() = RemoteDriverUpsert(id, name, phone, vehicleNo, upiId, language, createdAt, updatedAt, deletedAt, version)
+fun RemoteDriver.toRemoteUpsert() = RemoteDriverUpsert(id, name, phone, vehicleNo, upiId, language, createdAt, updatedAt, deletedAt, version)
 fun RemoteDriver.toEntity() = DriverEntity(id, name, phone, vehicleNo, upiId, language, createdAt, updatedAt, deletedAt, version)
 
 fun SchoolEntity.toRemote() = RemoteSchool(id, driverId, name, address, createdAt, updatedAt, deletedAt, version)

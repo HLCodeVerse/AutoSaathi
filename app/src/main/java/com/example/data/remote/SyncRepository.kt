@@ -21,6 +21,7 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
+import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.withTimeoutOrNull
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -181,9 +182,36 @@ class SyncRepository(
         runCatching { SupabaseClientProvider.clearSavedSession() }
     }
 
+    private fun isMissingRpcError(ex: Throwable?): Boolean {
+        val lower = ex?.message.orEmpty().lowercase()
+        return lower.contains("pgrst202") ||
+            lower.contains("could not find the function") ||
+            (lower.contains("function") && lower.contains("does not exist")) ||
+            lower.contains("404")
+    }
+
+    private fun isEmailNotConfirmedError(ex: Throwable?): Boolean {
+        val lower = ex?.message.orEmpty().lowercase()
+        return lower.contains("email not confirmed") || lower.contains("email_not_confirmed")
+    }
+
+    private fun isValidOptionalUpi(rawUpi: String): Boolean {
+        val clean = rawUpi.trim()
+        if (clean.isEmpty()) return true
+        return Regex("^[a-zA-Z0-9.\\-_]{2,256}@[a-zA-Z]{2,64}$").matches(clean)
+    }
+
+    private suspend fun checkEligibilityViaRpc(cleanPhone: String): Result<PhoneEligibilityRpcResponse> = runCatching {
+        client.postgrest.rpc(
+            function = "check_driver_eligibility_by_phone",
+            parameters = PhoneEligibilityRpcParams(phone = cleanPhone)
+        ).decodeAs<PhoneEligibilityRpcResponse>()
+    }
+
     /**
      * Checks if a driver account exists for the given mobile number and verifies approval status.
-     * Unregistered or blocked drivers are blocked from receiving verification codes.
+     * Uses the privacy-safe `check_driver_eligibility_by_phone` RPC first, and gracefully falls
+     * back to a local-only auth probe if the RPC migration hasn't been executed yet.
      */
     suspend fun checkDriverEligibility(phoneNumber: String): DriverEligibility = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
@@ -193,6 +221,29 @@ class SyncRepository(
         if (!isNetworkAvailable()) {
             return@withContext DriverEligibility.NetworkError("No internet connection. Check your network and try again.")
         }
+
+        // Fast, privacy-safe RPC path (no sign-in probe, no GoTrue rate-limit issues)
+        val rpcResult = checkEligibilityViaRpc(clean)
+        if (rpcResult.isSuccess) {
+            val status = rpcResult.getOrThrow()
+            return@withContext when {
+                !status.exists -> DriverEligibility.NotRegistered
+                status.isDeleted -> DriverEligibility.NotApproved("This account is inactive. Contact support to reactivate.")
+                status.isBlocked -> DriverEligibility.NotApproved("This account is suspended. Contact support for assistance.")
+                !status.isApproved -> DriverEligibility.NotApproved("Your account is pending approval. Contact support for assistance.")
+                else -> DriverEligibility.Approved("", "")
+            }
+        }
+        val rpcEx = rpcResult.exceptionOrNull()
+        if (isNetworkException(rpcEx)) {
+            return@withContext DriverEligibility.NetworkError("Unable to reach the server. Please check your connection and try again.")
+        }
+
+        // Fallback when RPC migration has not yet been run on Supabase
+        if (!isMissingRpcError(rpcEx)) {
+            // Even for unexpected RPC errors, try the direct auth fallback once before giving up
+        }
+
         val email = "${clean}@autosaathi.in"
         val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
 
@@ -209,6 +260,11 @@ class SyncRepository(
                 val ex = signInAttempt.exceptionOrNull()
                 if (isNetworkException(ex)) {
                     return@withContext DriverEligibility.NetworkError("Unable to connect. Check your internet connection and try again.")
+                }
+                if (isEmailNotConfirmedError(ex)) {
+                    return@withContext DriverEligibility.NotApproved(
+                        "Account exists, but email confirmation is blocking sign-in. Disable Confirm Email in Supabase Auth or run the phone auth SQL migration."
+                    )
                 }
                 return@withContext DriverEligibility.NotRegistered
             }
@@ -240,6 +296,12 @@ class SyncRepository(
                 )
             }
 
+            if (driver != null && !driver.isApproved) {
+                return@withContext DriverEligibility.NotApproved(
+                    "Your account is pending approval. Contact support for assistance."
+                )
+            }
+
             val resolvedName = driver?.name.orEmpty()
             DriverEligibility.Approved(userId, resolvedName)
         } finally {
@@ -250,40 +312,64 @@ class SyncRepository(
     }
 
     /**
-     * Registers a new driver account with phone number, name, and vehicle number.
-     * Creates the Supabase auth user and persists the driver's row in `autosaathi.drivers`.
+     * Registers a new driver account with all required profile fields.
+     * Creates the Supabase auth user and verifies the driver's row is persisted with
+     * name, phone, vehicle_no, upi_id, and language in `autosaathi.drivers`.
      */
     suspend fun registerDriverWithPhone(
         name: String,
         phoneNumber: String,
-        vehicleNo: String = ""
+        vehicleNo: String,
+        upiId: String = "",
+        languageCode: String = ""
     ): Result<String> = runCatching {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
         require(clean.length == 10) { "Enter a valid 10-digit mobile number." }
         val cleanName = name.trim()
-        require(cleanName.isNotBlank()) { "Enter your full name." }
+        require(cleanName.length >= 2) { "Enter your full name." }
+        val cleanVehicle = vehicleNo.trim().uppercase()
+        require(cleanVehicle.length >= 4) { "Enter a valid vehicle number (e.g. OD-02-AB-1234)." }
+        val cleanUpi = upiId.trim()
+        require(isValidOptionalUpi(cleanUpi)) { "Enter a valid UPI ID (e.g. name@upi) or leave it blank." }
+        val cleanLang = languageCode.trim().lowercase().ifBlank { prefs.current().language.code.ifBlank { "or" } }
         if (!isNetworkAvailable()) {
             error("No internet connection. Check your network and try again.")
         }
 
         val email = "${clean}@autosaathi.in"
         val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
-        val cleanVehicle = vehicleNo.trim().uppercase()
 
         isSigningOut = true
         try {
-            // Check if account already exists before attempting sign-up
-            val existingCheck = runCatching {
-                client.auth.signInWith(Email) {
-                    this.email = email
-                    this.password = secret
+            // Check duplicate phone cleanly via RPC first to avoid GoTrue sign-in probe errors
+            val rpcCheck = checkEligibilityViaRpc(clean)
+            if (rpcCheck.isSuccess) {
+                if (rpcCheck.getOrThrow().exists) {
+                    error("An account already exists for +91 $clean. Please sign in instead.")
                 }
-            }
-
-            if (existingCheck.isSuccess) {
-                error("An account already exists for +91 $clean. Please sign in instead.")
-            } else if (isNetworkException(existingCheck.exceptionOrNull())) {
-                error("Unable to connect. Check your internet connection and try again.")
+            } else {
+                val rpcEx = rpcCheck.exceptionOrNull()
+                if (isNetworkException(rpcEx)) {
+                    error("Unable to connect. Check your internet connection and try again.")
+                }
+                // Fallback duplicate check when RPC isn't installed yet
+                val existingCheck = runCatching {
+                    client.auth.signInWith(Email) {
+                        this.email = email
+                        this.password = secret
+                    }
+                }
+                if (existingCheck.isSuccess) {
+                    error("An account already exists for +91 $clean. Please sign in instead.")
+                } else {
+                    val ex = existingCheck.exceptionOrNull()
+                    if (isNetworkException(ex)) {
+                        error("Unable to connect. Check your internet connection and try again.")
+                    }
+                    if (isEmailNotConfirmedError(ex)) {
+                        error("An account already exists for +91 $clean, pending Supabase email confirmation. Run the phone auth SQL migration to unlock sign-in.")
+                    }
+                }
             }
 
             val signUpAttempt = runCatching {
@@ -292,8 +378,11 @@ class SyncRepository(
                     this.password = secret
                     data = kotlinx.serialization.json.buildJsonObject {
                         put("name", kotlinx.serialization.json.JsonPrimitive(cleanName))
+                        put("full_name", kotlinx.serialization.json.JsonPrimitive(cleanName))
                         put("phone", kotlinx.serialization.json.JsonPrimitive(clean))
                         put("vehicle_no", kotlinx.serialization.json.JsonPrimitive(cleanVehicle))
+                        put("upi_id", kotlinx.serialization.json.JsonPrimitive(cleanUpi))
+                        put("language", kotlinx.serialization.json.JsonPrimitive(cleanLang))
                     }
                 }
             }
@@ -306,7 +395,18 @@ class SyncRepository(
                 error(friendlyAuthError(ex, "Registration failed. Please try again."))
             }
 
-            val user = client.auth.currentUserOrNull() ?: run {
+            val signedUpUser = client.auth.currentUserOrNull()
+                ?: client.auth.currentSessionOrNull()?.user
+            // Supabase GoTrue returns HTTP 200 with empty identities array for duplicate emails when Confirm Email is ON
+            if (signedUpUser != null && signedUpUser.identities != null && signedUpUser.identities!!.isEmpty()) {
+                error("An account already exists for +91 $clean. Please sign in instead.")
+            }
+
+            // Ensure we have an active JWT session so RLS permits persisting `autosaathi.drivers`
+            val hasSession = !client.auth.currentSessionOrNull()?.accessToken.isNullOrBlank()
+            val user = if (hasSession && signedUpUser != null) {
+                signedUpUser
+            } else {
                 val fallbackSignIn = runCatching {
                     client.auth.signInWith(Email) {
                         this.email = email
@@ -314,34 +414,37 @@ class SyncRepository(
                     }
                 }
                 if (fallbackSignIn.isFailure) {
-                    error(friendlyAuthError(fallbackSignIn.exceptionOrNull(), "Registration failed. Please try again."))
+                    val fEx = fallbackSignIn.exceptionOrNull()
+                    if (isEmailNotConfirmedError(fEx)) {
+                        error("Account created, but email confirmation is blocking setup. Disable Confirm Email in Supabase Auth or run the phone auth SQL migration, then sign in.")
+                    }
+                    error(friendlyAuthError(fEx, "Account created, please try signing in again."))
                 }
                 client.auth.currentUserOrNull() ?: error("Registration failed. Please try again.")
             }
 
             val userId = user.id
             val now = MoneyAndDates.nowMs()
-            val lang = prefs.current().language.code
 
             val localDriver = DriverEntity(
                 id = userId,
                 name = cleanName,
                 phone = clean,
                 vehicleNo = cleanVehicle,
-                upiId = "",
-                language = lang,
+                upiId = cleanUpi,
+                language = cleanLang,
                 createdAt = now,
                 updatedAt = now
             )
             dao.upsertDriver(localDriver)
 
-            if (isNetworkAvailable()) {
-                // Directly upsert using the newly authenticated signup session (prefs.driverId is still null here)
-                runCatching {
-                    ensureDriverRowSynced(forceCheck = true, allowActiveAuthSession = true)
-                }
-                runCatching { refreshSubscriptionAndServerTime(userId) }
+            // Persist AND backfill all driver fields into `autosaathi.drivers` using the active signup session
+            val syncDriverResult = ensureDriverRowSynced(forceCheck = true, allowActiveAuthSession = true)
+            if (syncDriverResult.isFailure) {
+                val sEx = syncDriverResult.exceptionOrNull()
+                error(friendlyAuthError(sEx, "Could not save driver profile to the server. Please try again."))
             }
+            runCatching { refreshSubscriptionAndServerTime(userId) }
 
             userId
         } finally {
@@ -353,7 +456,7 @@ class SyncRepository(
 
     /**
      * Authenticates an already-registered driver using their verified mobile number.
-     * Refuses entry if driver is not registered or is blocked.
+     * Refuses entry if driver is not registered, unapproved, inactive, or blocked.
      */
     suspend fun signInWithPhone(phoneNumber: String, driverName: String = ""): Result<String> = runCatching {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
@@ -377,6 +480,9 @@ class SyncRepository(
             val ex = signInAttempt.exceptionOrNull()
             if (isNetworkException(ex)) {
                 error("Unable to connect. Check your internet connection and try again.")
+            }
+            if (isEmailNotConfirmedError(ex)) {
+                error("Email confirmation is blocking sign-in. Disable Confirm Email in Supabase Auth or run the phone auth SQL migration.")
             }
             error("No account found for this number. Please register first.")
         }
@@ -403,10 +509,15 @@ class SyncRepository(
             error("This account is inactive. Contact support to reactivate.")
         }
 
+        if (remoteDriver != null && !remoteDriver.isApproved) {
+            clearProbeSessionQuietly()
+            error("Your account is pending approval. Contact support for assistance.")
+        }
+
         prefs.setSession(userId, email)
         val existing = dao.getDriver(userId)
         val now = MoneyAndDates.nowMs()
-        val lang = prefs.current().language.code
+        val lang = remoteDriver?.language?.takeIf { it.isNotBlank() } ?: prefs.current().language.code
         val resolvedName = remoteDriver?.name?.takeIf { it.isNotBlank() }
             ?: driverName.trim().ifBlank { existing?.name?.ifBlank { "Auto Driver" } ?: "Auto Driver" }
         val resolvedVehicle = remoteDriver?.vehicleNo?.takeIf { it.isNotBlank() }
@@ -427,55 +538,95 @@ class SyncRepository(
         )
         if (isNetworkAvailable()) {
             runCatching { ensureDriverRowSynced(forceCheck = true) }
+            runCatching { client.postgrest.rpc("record_driver_login") }
             runCatching { syncAll(userId, silent = true) }
         }
         userId
     }
 
-    suspend fun signUp(nameInput: String, emailInput: String, passwordInput: String): Result<String> = runCatching {
+    suspend fun signUp(
+        nameInput: String,
+        emailInput: String,
+        passwordInput: String,
+        phoneInput: String = "",
+        vehicleNoInput: String = "",
+        upiIdInput: String = "",
+        languageCode: String = ""
+    ): Result<String> = runCatching {
         if (!isNetworkAvailable()) {
             error("No internet connection. Check your network and try again.")
         }
         val cleanEmail = emailInput.trim()
+        val cleanName = nameInput.trim()
+        val cleanPhone = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneInput)
+        val cleanVehicle = vehicleNoInput.trim().uppercase()
+        val cleanUpi = upiIdInput.trim()
+        val cleanLang = languageCode.trim().lowercase().ifBlank { prefs.current().language.code.ifBlank { "or" } }
+
+        require(cleanName.length >= 2) { "Enter driver name." }
+        if (phoneInput.isNotBlank()) {
+            require(cleanPhone.length == 10) { "Enter a valid 10-digit mobile number." }
+        }
+        if (vehicleNoInput.isNotBlank()) {
+            require(cleanVehicle.length >= 4) { "Enter a valid vehicle number (e.g. OD-02-AB-1234)." }
+        }
+        require(isValidOptionalUpi(cleanUpi)) { "Enter a valid UPI ID (e.g. name@upi) or leave it blank." }
+
         val signUpAttempt = runCatching {
             client.auth.signUpWith(Email) {
                 email = cleanEmail
                 password = passwordInput
                 data = kotlinx.serialization.json.buildJsonObject {
-                    put("name", kotlinx.serialization.json.JsonPrimitive(nameInput.trim()))
+                    put("name", kotlinx.serialization.json.JsonPrimitive(cleanName))
+                    put("full_name", kotlinx.serialization.json.JsonPrimitive(cleanName))
+                    if (cleanPhone.isNotBlank()) put("phone", kotlinx.serialization.json.JsonPrimitive(cleanPhone))
+                    if (cleanVehicle.isNotBlank()) put("vehicle_no", kotlinx.serialization.json.JsonPrimitive(cleanVehicle))
+                    if (cleanUpi.isNotBlank()) put("upi_id", kotlinx.serialization.json.JsonPrimitive(cleanUpi))
+                    put("language", kotlinx.serialization.json.JsonPrimitive(cleanLang))
                 }
             }
         }
         if (signUpAttempt.isFailure) {
             error(friendlyAuthError(signUpAttempt.exceptionOrNull(), "Unable to create account. Please try again."))
         }
-        val userId = client.auth.currentUserOrNull()?.id
+        val user = client.auth.currentUserOrNull() ?: client.auth.currentSessionOrNull()?.user
             ?: error("Account created. Verify your email if required, then sign in.")
+        if (user.identities != null && user.identities!!.isEmpty()) {
+            error("An account already exists with this email. Please sign in instead.")
+        }
+        val hasSession = !client.auth.currentSessionOrNull()?.accessToken.isNullOrBlank()
+        if (!hasSession) {
+            error("Account created. Please verify your email address, then sign in.")
+        }
+        val userId = user.id
         prefs.setSession(userId, cleanEmail)
         val now = MoneyAndDates.nowMs()
-        val lang = prefs.current().language.code
         dao.upsertDriver(
             DriverEntity(
                 id = userId,
-                name = nameInput.trim(),
-                phone = "",
-                vehicleNo = "",
-                upiId = "",
-                language = lang,
+                name = cleanName,
+                phone = cleanPhone,
+                vehicleNo = cleanVehicle,
+                upiId = cleanUpi,
+                language = cleanLang,
                 createdAt = now,
                 updatedAt = now
             )
         )
         if (isNetworkAvailable()) {
-            runCatching { ensureDriverRowSynced(forceCheck = true) }
+            val driverSync = ensureDriverRowSynced(forceCheck = true)
+            if (driverSync.isFailure) {
+                // Non-fatal here since session is already created; outbox/next sync retries
+            }
             runCatching { refreshSubscriptionAndServerTime(userId) }
         }
         userId
     }
 
     /**
-     * Guarantees the authenticated user has a matching row in `autosaathi.drivers`.
-     * Only inserts/upserts if missing on Supabase so newer server profile edits are never overwritten.
+     * Guarantees the authenticated user has a complete matching row in `autosaathi.drivers`.
+     * Inserts if missing AND backfills blank remote fields (e.g. phone/vehicle_no left empty by
+     * older signup triggers) using `RemoteDriverUpsert` so `sync_cursor` is never sent as null.
      */
     suspend fun ensureDriverRowSynced(
         forceCheck: Boolean = false,
@@ -489,45 +640,88 @@ class SyncRepository(
 
         val existingLocal = dao.getDriver(authUid)
         val now = MoneyAndDates.nowMs()
-        val localDriver = if (existingLocal != null) {
-            existingLocal
-        } else {
-            val metaName = runCatching {
-                user?.userMetadata?.get("name")?.jsonPrimitive?.content?.trim()
-            }.getOrNull().orEmpty()
-            val metaPhone = runCatching {
-                user?.userMetadata?.get("phone")?.jsonPrimitive?.content?.trim()
-            }.getOrNull().orEmpty()
-            val metaVehicle = runCatching {
-                user?.userMetadata?.get("vehicle_no")?.jsonPrimitive?.content?.trim()
-            }.getOrNull().orEmpty()
-            val created = DriverEntity(
-                id = authUid,
-                name = metaName,
-                phone = metaPhone,
-                vehicleNo = metaVehicle,
-                upiId = "",
-                language = prefs.current().language.code,
-                createdAt = now,
-                updatedAt = now
-            )
-            dao.upsertDriver(created)
-            created
-        }
+        val metaName = runCatching {
+            user?.userMetadata?.get("name")?.jsonPrimitive?.content?.trim()
+                ?: user?.userMetadata?.get("full_name")?.jsonPrimitive?.content?.trim()
+        }.getOrNull().orEmpty()
+        val metaPhone = runCatching {
+            user?.userMetadata?.get("phone")?.jsonPrimitive?.content?.trim()
+        }.getOrNull().orEmpty()
+        val metaVehicle = runCatching {
+            user?.userMetadata?.get("vehicle_no")?.jsonPrimitive?.content?.trim()
+        }.getOrNull().orEmpty()
+        val metaUpi = runCatching {
+            user?.userMetadata?.get("upi_id")?.jsonPrimitive?.content?.trim()
+        }.getOrNull().orEmpty()
+        val metaLang = runCatching {
+            user?.userMetadata?.get("language")?.jsonPrimitive?.content?.trim()
+        }.getOrNull().orEmpty()
 
-        val remoteIds = client.from("drivers")
-            .select(Columns.list("id")) {
+        val localDriver = existingLocal ?: DriverEntity(
+            id = authUid,
+            name = metaName,
+            phone = metaPhone,
+            vehicleNo = metaVehicle,
+            upiId = metaUpi,
+            language = metaLang.ifBlank { prefs.current().language.code },
+            createdAt = now,
+            updatedAt = now
+        ).also { dao.upsertDriver(it) }
+
+        val remoteRow = client.from("drivers")
+            .select {
                 filter { eq("id", authUid) }
             }
-            .decodeList<IdRow>()
+            .decodeList<RemoteDriver>()
+            .firstOrNull()
 
-        if (remoteIds.isEmpty()) {
+        if (remoteRow == null) {
             val safeDriver = localDriver.copy(
+                name = localDriver.name.ifBlank { metaName },
+                phone = localDriver.phone.ifBlank { metaPhone },
+                vehicleNo = localDriver.vehicleNo.ifBlank { metaVehicle },
+                upiId = localDriver.upiId.ifBlank { metaUpi },
+                language = localDriver.language.ifBlank { metaLang.ifBlank { prefs.current().language.code } },
                 createdAt = localDriver.createdAt.takeIf { it > 0L } ?: now,
                 updatedAt = localDriver.updatedAt.takeIf { it > 0L } ?: now
             )
-            client.from("drivers").upsert(safeDriver.toRemote())
+            client.from("drivers").upsert(safeDriver.toRemoteUpsert())
+            dao.upsertDriver(safeDriver)
             dao.deleteOutboxForEntity("drivers", authUid)
+        } else {
+            val mergedName = remoteRow.name.ifBlank { localDriver.name.ifBlank { metaName } }
+            val mergedPhone = remoteRow.phone.ifBlank { localDriver.phone.ifBlank { metaPhone } }
+            val mergedVehicle = remoteRow.vehicleNo.ifBlank { localDriver.vehicleNo.ifBlank { metaVehicle } }
+            val mergedUpi = remoteRow.upiId.ifBlank { localDriver.upiId.ifBlank { metaUpi } }
+            val mergedLang = if (remoteRow.language.isBlank() || (remoteRow.phone.isBlank() && localDriver.language.isNotBlank())) {
+                localDriver.language.ifBlank { metaLang.ifBlank { "or" } }
+            } else {
+                remoteRow.language
+            }
+            val remoteNeedsBackfill =
+                (remoteRow.name.isBlank() && mergedName.isNotBlank()) ||
+                (remoteRow.phone.isBlank() && mergedPhone.isNotBlank()) ||
+                (remoteRow.vehicleNo.isBlank() && mergedVehicle.isNotBlank()) ||
+                (remoteRow.upiId.isBlank() && mergedUpi.isNotBlank()) ||
+                (remoteRow.language.isBlank() && mergedLang.isNotBlank())
+
+            val mergedLocal = localDriver.copy(
+                name = mergedName,
+                phone = mergedPhone,
+                vehicleNo = mergedVehicle,
+                upiId = mergedUpi,
+                language = mergedLang,
+                createdAt = remoteRow.createdAt.takeIf { it > 0L } ?: localDriver.createdAt.takeIf { it > 0L } ?: now,
+                updatedAt = remoteRow.updatedAt.takeIf { it > 0L } ?: now,
+                deletedAt = remoteRow.deletedAt,
+                version = remoteRow.version.coerceAtLeast(1)
+            )
+            dao.upsertDriver(mergedLocal)
+
+            if (remoteNeedsBackfill) {
+                client.from("drivers").upsert(mergedLocal.toRemoteUpsert())
+                dao.deleteOutboxForEntity("drivers", authUid)
+            }
         }
         driverRowConfirmedForUid = authUid
         true
@@ -1101,7 +1295,7 @@ class SyncRepository(
             }
 
             when (item.entityType) {
-                "drivers" -> client.from("drivers").upsert(json.decodeFromString<RemoteDriver>(item.payloadJson))
+                "drivers" -> client.from("drivers").upsert(json.decodeFromString<RemoteDriver>(item.payloadJson).toRemoteUpsert())
                 "schools" -> client.from("schools").upsert(json.decodeFromString<RemoteSchool>(item.payloadJson))
                 "students" -> client.from("students").upsert(json.decodeFromString<RemoteStudent>(item.payloadJson))
                 "guardians" -> client.from("guardians").upsert(json.decodeFromString<RemoteGuardian>(item.payloadJson))

@@ -115,4 +115,44 @@ class WhatsAppAuthTest {
         val raw = WhatsAppGatewayService.toFriendlyErrorMessage("<html>502 Bad Gateway</html>")
         assertTrue(!raw.contains("<html"))
     }
+
+    @Test
+    fun remoteDriverUpsert_serializesCoreFieldsWithoutSyncCursorOrIsApproved() {
+        val payload = com.example.data.remote.RemoteDriverUpsert(
+            id = "driver-uuid-1",
+            name = "Ramesh Sahu",
+            phone = "9876543210",
+            vehicleNo = "OD-02-AB-1234",
+            upiId = "ramesh@upi",
+            language = "en",
+            createdAt = 1700000000000L,
+            updatedAt = 1700000000000L,
+            deletedAt = null,
+            version = 1
+        )
+        val encoded = com.example.data.remote.SupabaseClientProvider.json.encodeToString(
+            com.example.data.remote.RemoteDriverUpsert.serializer(),
+            payload
+        )
+        assertTrue("Expected id in payload: $encoded", encoded.contains("\"id\":\"driver-uuid-1\""))
+        assertTrue("Expected name in payload: $encoded", encoded.contains("\"name\":\"Ramesh Sahu\""))
+        assertTrue("Expected phone in payload: $encoded", encoded.contains("\"phone\":\"9876543210\""))
+        assertTrue("Expected vehicle_no in payload: $encoded", encoded.contains("\"vehicle_no\":\"OD-02-AB-1234\""))
+        assertTrue("Expected upi_id in payload: $encoded", encoded.contains("\"upi_id\":\"ramesh@upi\""))
+        assertTrue("Expected language in payload: $encoded", encoded.contains("\"language\":\"en\""))
+        assertTrue("sync_cursor must be omitted: $encoded", !encoded.contains("sync_cursor"))
+        assertTrue("is_approved must be omitted: $encoded", !encoded.contains("is_approved"))
+    }
+
+    @Test
+    fun phoneEligibilityRpcResponse_decodesStatusBooleans() {
+        val decoded = com.example.data.remote.SupabaseClientProvider.json.decodeFromString(
+            com.example.data.remote.PhoneEligibilityRpcResponse.serializer(),
+            """{"exists":true,"is_approved":false,"is_blocked":false,"is_deleted":false}"""
+        )
+        assertTrue(decoded.exists)
+        assertTrue(!decoded.isApproved)
+        assertTrue(!decoded.isBlocked)
+        assertTrue(!decoded.isDeleted)
+    }
 }

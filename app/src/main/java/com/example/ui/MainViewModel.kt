@@ -710,13 +710,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun signUp(name: String, email: String, password: String) {
-        if (name.isBlank()) {
+    fun signUp(
+        name: String,
+        email: String,
+        password: String,
+        phone: String = "",
+        vehicleNo: String = "",
+        upiId: String = "",
+        languageCode: String = prefs.value.language.code
+    ) {
+        val cleanName = name.trim()
+        val cleanPhone = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phone)
+        val cleanVehicle = vehicleNo.trim().uppercase()
+        val cleanUpi = upiId.trim()
+        if (cleanName.length < 2) {
             _authError.value = "Enter driver name"
             return
         }
         if (!MoneyAndDates.isValidEmail(email)) {
             _authError.value = "Enter a valid email address"
+            return
+        }
+        if (cleanPhone.length != 10) {
+            _authError.value = "Enter a valid 10-digit mobile number"
+            return
+        }
+        if (cleanVehicle.length < 4) {
+            _authError.value = "Enter a valid vehicle number (e.g. OD-02-AB-1234)"
+            return
+        }
+        if (cleanUpi.isNotEmpty() && !Regex("^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$").matches(cleanUpi)) {
+            _authError.value = "Enter a valid UPI ID (e.g. name@upi) or leave it blank"
             return
         }
         if (password.length < 6) {
@@ -726,7 +750,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _authBusy.value = true
             _authError.value = null
-            syncRepo.signUp(name, email, password)
+            syncRepo.signUp(
+                nameInput = cleanName,
+                emailInput = email,
+                passwordInput = password,
+                phoneInput = cleanPhone,
+                vehicleNoInput = cleanVehicle,
+                upiIdInput = cleanUpi,
+                languageCode = languageCode
+            )
                 .onSuccess {
                     _pinUnlocked.value = true
                     ensureLiveSyncRunning()
@@ -812,14 +844,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun registerDriverAccount(name: String, phoneNumber: String, vehicleNo: String = "") {
+    fun registerDriverAccount(
+        name: String,
+        phoneNumber: String,
+        vehicleNo: String,
+        upiId: String = "",
+        languageCode: String = prefs.value.language.code
+    ) {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
+        val cleanName = name.trim()
+        val cleanVehicle = vehicleNo.trim().uppercase()
+        val cleanUpi = upiId.trim()
+        if (cleanName.length < 2) {
+            phoneAuthError.value = "Enter your full name."
+            return
+        }
         if (clean.length != 10) {
             phoneAuthError.value = "Enter a valid 10-digit mobile number."
             return
         }
-        if (name.trim().isBlank()) {
-            phoneAuthError.value = "Enter your full name."
+        if (cleanVehicle.length < 4) {
+            phoneAuthError.value = "Enter a valid vehicle number (e.g. OD-02-AB-1234)."
+            return
+        }
+        if (cleanUpi.isNotEmpty() && !Regex("^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$").matches(cleanUpi)) {
+            phoneAuthError.value = "Enter a valid UPI ID (e.g. name@upi) or leave it blank."
             return
         }
         if (phoneAuthBusy.value) return
@@ -830,11 +879,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
-                syncRepo.registerDriverWithPhone(name, clean, vehicleNo)
+                syncRepo.registerDriverWithPhone(
+                    name = cleanName,
+                    phoneNumber = clean,
+                    vehicleNo = cleanVehicle,
+                    upiId = cleanUpi,
+                    languageCode = languageCode
+                )
                     .onSuccess {
+                        phoneAuthStep.value = PhoneAuthStep.ENTER_PHONE
                         phoneAuthNotRegistered.value = false
                         pendingPhone.value = clean
-                        pendingDriverName.value = name.trim()
+                        pendingDriverName.value = cleanName
                         phoneAuthSuccessNotice.value = "Account created for +91 $clean. Tap Continue to verify and sign in."
                         phoneRegistrationTick.value += 1
                     }

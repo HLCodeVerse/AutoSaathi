@@ -207,7 +207,9 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                             errorText = authError,
                             onSelectLanguage = vm::setLanguage,
                             onSignIn = vm::signIn,
-                            onSignUp = vm::signUp,
+                            onSignUp = { name, email, password, phone, vehicleNo, upiId, languageCode ->
+                                vm.signUp(name, email, password, phone, vehicleNo, upiId, languageCode)
+                            },
                             onClearError = vm::clearAuthError,
                             phoneAuthStep = phoneAuthStep,
                             pendingPhone = pendingPhone,
@@ -220,7 +222,9 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                             onRequestWhatsAppOtp = vm::requestWhatsAppOtp,
                             onVerifyWhatsAppOtp = vm::verifyWhatsAppOtp,
                             onResendWhatsAppOtp = vm::resendWhatsAppOtp,
-                            onRegisterDriver = vm::registerDriverAccount,
+                            onRegisterDriver = { name, phone, vehicleNo, upiId, languageCode ->
+                                vm.registerDriverAccount(name, phone, vehicleNo, upiId, languageCode)
+                            },
                             onBackToPhone = { vm.setPhoneAuthStep(com.example.ui.PhoneAuthStep.ENTER_PHONE) },
                             onClearPhoneError = vm::clearPhoneAuthError
                         )

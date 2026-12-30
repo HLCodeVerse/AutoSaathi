@@ -87,8 +87,19 @@ create table if not exists autosaathi.drivers (
   updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint,
   deleted_at bigint,
   version integer not null default 1,
-  sync_cursor bigint not null default nextval('autosaathi.sync_cursor_seq')
+  sync_cursor bigint not null default nextval('autosaathi.sync_cursor_seq'),
+  email text not null default '',
+  is_approved boolean not null default true,
+  phone_verified_at timestamptz,
+  last_login_at timestamptz
 );
+alter table autosaathi.drivers add column if not exists email text not null default '';
+alter table autosaathi.drivers add column if not exists is_approved boolean not null default true;
+alter table autosaathi.drivers add column if not exists phone_verified_at timestamptz;
+alter table autosaathi.drivers add column if not exists last_login_at timestamptz;
+create index if not exists idx_autosaathi_drivers_phone
+  on autosaathi.drivers (right(regexp_replace(phone, '\D', '', 'g'), 10))
+  where deleted_at is null and length(regexp_replace(phone, '\D', '', 'g')) >= 10;
 
 create table if not exists autosaathi.schools (
   id uuid primary key,
@@ -421,22 +432,77 @@ exception when others then null;
 end $$;
 create index if not exists idx_autosaathi_sub_payments_driver on autosaathi.subscription_payments(driver_id);
 
+-- Auto-confirm synthetic phone-driver auth emails (10digits@autosaathi.in) so Confirm Email never blocks OTP login
+create or replace function autosaathi.auto_confirm_phone_driver_email()
+returns trigger
+language plpgsql
+security definer
+set search_path = auth, pg_temp
+as $$
+begin
+  if new.email is not null and lower(trim(new.email)) ~ '^[0-9]{10}@autosaathi\.in$' then
+    new.email_confirmed_at := coalesce(new.email_confirmed_at, now());
+  end if;
+  return new;
+exception
+  when others then
+    return new;
+end;
+$$;
+
+do $$
+begin
+  drop trigger if exists on_auth_user_before_insert_autosaathi on auth.users;
+  create trigger on_auth_user_before_insert_autosaathi
+    before insert on auth.users
+    for each row execute function autosaathi.auto_confirm_phone_driver_email();
+exception
+  when others then
+    raise notice 'Could not attach auto_confirm_phone_driver_email trigger on auth.users (%).', sqlerrm;
+end $$;
+
 -- Auto-create driver profile + start admin-managed trial (default 3 days) inside `autosaathi` on signup
 -- (Does not interfere with any existing project triggers on auth.users)
 create or replace function autosaathi.handle_new_driver_signup()
 returns trigger
 language plpgsql
 security definer
-set search_path = autosaathi, public, pg_temp
+set search_path = autosaathi, public, auth, pg_temp
 as $$
 declare
   cfg_trial_days integer := 3;
+  v_name text := '';
+  v_phone text := '';
+  v_vehicle text := '';
+  v_upi text := '';
+  v_lang text := 'or';
+  v_email text := '';
 begin
   select coalesce(trial_days, 3) into cfg_trial_days from autosaathi.plan_config where id = 1;
 
-  insert into autosaathi.drivers (id, name, phone, vehicle_no, upi_id, language)
-  values (new.id, coalesce(new.raw_user_meta_data->>'name', ''), '', '', '', 'or')
-  on conflict (id) do nothing;
+  v_email := lower(trim(coalesce(new.email, '')));
+  v_name := coalesce(
+    nullif(trim(new.raw_user_meta_data->>'name'), ''),
+    nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
+    ''
+  );
+  v_phone := right(regexp_replace(coalesce(new.raw_user_meta_data->>'phone', ''), '\D', '', 'g'), 10);
+  if length(v_phone) < 10 and v_email ~ '^[0-9]{10}@autosaathi\.in$' then
+    v_phone := substring(v_email from '^([0-9]{10})@autosaathi\.in$');
+  end if;
+  v_vehicle := upper(trim(coalesce(new.raw_user_meta_data->>'vehicle_no', '')));
+  v_upi := trim(coalesce(new.raw_user_meta_data->>'upi_id', ''));
+  v_lang := coalesce(nullif(lower(trim(new.raw_user_meta_data->>'language')), ''), 'or');
+
+  insert into autosaathi.drivers (id, name, phone, vehicle_no, upi_id, language, email, is_approved)
+  values (new.id, v_name, v_phone, v_vehicle, v_upi, v_lang, v_email, true)
+  on conflict (id) do update set
+    name = case when coalesce(trim(autosaathi.drivers.name), '') = '' then excluded.name else autosaathi.drivers.name end,
+    phone = case when coalesce(trim(autosaathi.drivers.phone), '') = '' then excluded.phone else autosaathi.drivers.phone end,
+    vehicle_no = case when coalesce(trim(autosaathi.drivers.vehicle_no), '') = '' then excluded.vehicle_no else autosaathi.drivers.vehicle_no end,
+    upi_id = case when coalesce(trim(autosaathi.drivers.upi_id), '') = '' then excluded.upi_id else autosaathi.drivers.upi_id end,
+    language = case when coalesce(trim(autosaathi.drivers.language), '') = '' then excluded.language else autosaathi.drivers.language end,
+    email = case when coalesce(trim(autosaathi.drivers.email), '') = '' then excluded.email else autosaathi.drivers.email end;
 
   insert into autosaathi.subscriptions (driver_id, trial_ends_at, paid_until, is_blocked)
   values (new.id, now() + make_interval(days => greatest(cfg_trial_days, 0)), null, false)
@@ -454,6 +520,111 @@ drop trigger if exists on_auth_user_created_autosaathi on auth.users;
 create trigger on_auth_user_created_autosaathi
   after insert on auth.users
   for each row execute function autosaathi.handle_new_driver_signup();
+
+-- Privacy-safe pre-OTP driver eligibility check (returns ONLY booleans, no PII)
+create or replace function autosaathi.check_driver_eligibility_by_phone(p_phone text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = autosaathi, auth, pg_temp
+as $$
+declare
+  v_digits text;
+  v_driver_id uuid;
+  v_approved boolean := true;
+  v_deleted_at bigint := null;
+  v_blocked boolean := false;
+begin
+  v_digits := right(regexp_replace(coalesce(p_phone, ''), '\D', '', 'g'), 10);
+  if length(v_digits) <> 10 then
+    return jsonb_build_object(
+      'exists', false,
+      'is_approved', false,
+      'is_blocked', false,
+      'is_deleted', false
+    );
+  end if;
+
+  select d.id, coalesce(d.is_approved, true), d.deleted_at
+    into v_driver_id, v_approved, v_deleted_at
+    from autosaathi.drivers d
+   where right(regexp_replace(d.phone, '\D', '', 'g'), 10) = v_digits
+   order by (d.deleted_at is null) desc, d.updated_at desc
+   limit 1;
+
+  if v_driver_id is null then
+    select u.id into v_driver_id
+      from auth.users u
+     where lower(trim(u.email)) = v_digits || '@autosaathi.in'
+     limit 1;
+
+    if v_driver_id is not null then
+      select coalesce(d.is_approved, true), d.deleted_at
+        into v_approved, v_deleted_at
+        from autosaathi.drivers d
+       where d.id = v_driver_id;
+    end if;
+  end if;
+
+  if v_driver_id is null then
+    return jsonb_build_object(
+      'exists', false,
+      'is_approved', false,
+      'is_blocked', false,
+      'is_deleted', false
+    );
+  end if;
+
+  select coalesce(s.is_blocked, false) into v_blocked
+    from autosaathi.subscriptions s
+   where s.driver_id = v_driver_id;
+
+  return jsonb_build_object(
+    'exists', true,
+    'is_approved', coalesce(v_approved, true),
+    'is_blocked', coalesce(v_blocked, false),
+    'is_deleted', (v_deleted_at is not null)
+  );
+end;
+$$;
+
+create or replace function autosaathi.record_driver_login()
+returns void
+language plpgsql
+security definer
+set search_path = autosaathi, auth, pg_temp
+as $$
+begin
+  if auth.uid() is null then
+    return;
+  end if;
+  update autosaathi.drivers
+     set phone_verified_at = coalesce(phone_verified_at, now()),
+         last_login_at = now()
+   where id = auth.uid();
+end;
+$$;
+
+create or replace function autosaathi.admin_set_driver_approved(p_driver_id uuid, p_approved boolean)
+returns void
+language plpgsql
+security definer
+set search_path = autosaathi, auth, pg_temp
+as $$
+begin
+  if coalesce(current_setting('role', true), '') <> 'service_role' and not autosaathi.is_admin() then
+    raise exception 'Unauthorized: admin only';
+  end if;
+  update autosaathi.drivers
+     set is_approved = coalesce(p_approved, true)
+   where id = p_driver_id;
+end;
+$$;
+
+revoke all on function autosaathi.record_driver_login() from public, anon;
+revoke all on function autosaathi.admin_set_driver_approved(uuid, boolean) from public, anon;
+revoke all on function autosaathi.check_driver_eligibility_by_phone(text) from public;
 
 create table if not exists autosaathi.ai_models (
   id uuid primary key default gen_random_uuid(),
@@ -527,6 +698,7 @@ grant usage, select, update on sequence autosaathi.sync_cursor_seq to postgres, 
 
 grant execute on all routines in schema autosaathi to postgres, authenticated, service_role;
 grant execute on function autosaathi.get_server_time_ms() to anon, authenticated, service_role;
+grant execute on function autosaathi.check_driver_eligibility_by_phone(text) to anon, authenticated, service_role;
 
 -- Explicit per-table grants (defensive for PostgREST schema cache)
 grant select, insert, update, delete on table
