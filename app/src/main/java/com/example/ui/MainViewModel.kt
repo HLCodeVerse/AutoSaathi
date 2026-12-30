@@ -726,7 +726,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- WhatsApp Phone & OTP Auth ---
+    // --- Phone OTP Auth ---
     fun clearPhoneAuthError() {
         phoneAuthError.value = null
         phoneAuthSuccessNotice.value = null
@@ -743,7 +743,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun requestWhatsAppOtp(phoneNumber: String, driverName: String = "") {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
         if (clean.length != 10) {
-            phoneAuthError.value = "Enter a valid 10-digit mobile number"
+            phoneAuthError.value = "Enter a valid 10-digit mobile number."
             return
         }
         if (phoneAuthBusy.value) return
@@ -754,12 +754,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         phoneAuthNotRegistered.value = false
 
         viewModelScope.launch {
-            // Check if driver exists in database and is approved before sending OTP
             when (val eligibility = syncRepo.checkDriverEligibility(clean)) {
                 is com.example.data.remote.DriverEligibility.NotRegistered -> {
                     phoneAuthBusy.value = false
                     phoneAuthNotRegistered.value = true
-                    phoneAuthError.value = "This mobile number is not registered as a driver. Please register as a driver first to continue."
+                    phoneAuthError.value = "No account found for this number. Register to continue."
                     return@launch
                 }
                 is com.example.data.remote.DriverEligibility.NotApproved -> {
@@ -774,7 +773,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 is com.example.data.remote.DriverEligibility.Approved -> {
-                    // Registered and approved! Generate and send WhatsApp OTP
                     val resolvedName = eligibility.driverName.ifBlank { driverName.trim() }
                     val generatedOtp = com.example.domain.SecurityUtils.generateSecureOtp()
 
@@ -793,7 +791,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             pendingDriverName.value = resolvedName
                             phoneAuthStep.value = PhoneAuthStep.VERIFY_OTP
                             startOtpCooldown(45)
-                            phoneAuthSuccessNotice.value = "Verification code sent to WhatsApp: +91 "
+                            phoneAuthSuccessNotice.value = "Verification code sent to +91 $clean."
                         }
                         is com.example.data.remote.WhatsAppOtpResult.Error -> {
                             phoneAuthError.value = result.message
@@ -807,11 +805,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun registerDriverAccount(name: String, phoneNumber: String, vehicleNo: String = "") {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
         if (clean.length != 10) {
-            phoneAuthError.value = "Enter a valid 10-digit mobile number"
+            phoneAuthError.value = "Enter a valid 10-digit mobile number."
             return
         }
         if (name.trim().isBlank()) {
-            phoneAuthError.value = "Please enter your full name"
+            phoneAuthError.value = "Enter your full name."
             return
         }
         if (phoneAuthBusy.value) return
@@ -826,10 +824,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     phoneAuthNotRegistered.value = false
                     pendingPhone.value = clean
                     pendingDriverName.value = name.trim()
-                    phoneAuthSuccessNotice.value = "Driver registered successfully! Tap Send Code via WhatsApp to log in."
+                    phoneAuthSuccessNotice.value = "Account created. Sign in with your mobile number to continue."
                 }
                 .onFailure {
-                    phoneAuthError.value = it.message ?: "Driver registration failed. Please try again."
+                    phoneAuthError.value = it.message ?: "Registration failed. Please try again."
                 }
             phoneAuthBusy.value = false
         }
@@ -838,7 +836,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun verifyWhatsAppOtp(enteredCode: String) {
         val cleanCode = enteredCode.filter(Char::isDigit)
         if (cleanCode.length != 6) {
-            phoneAuthError.value = "Enter all 6 digits of your WhatsApp code"
+            phoneAuthError.value = "Enter the 6-digit verification code."
             return
         }
         val active = currentActiveOtp
@@ -846,12 +844,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val now = System.currentTimeMillis()
 
         if (active == null || now > expiry) {
-            phoneAuthError.value = "Verification code has expired. Please tap Resend Code."
+            phoneAuthError.value = "Code expired. Request a new code to continue."
             return
         }
 
         if (cleanCode != active) {
-            phoneAuthError.value = "Incorrect verification code. Please check your WhatsApp message."
+            phoneAuthError.value = "Incorrect verification code. Please try again."
             return
         }
 
@@ -872,7 +870,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     SyncWorker.enqueueImmediate(app)
                 }
                 .onFailure {
-                    phoneAuthError.value = it.message ?: "Authentication failed. Please try again."
+                    phoneAuthError.value = it.message ?: "Sign-in failed. Please try again."
                 }
             phoneAuthBusy.value = false
         }

@@ -69,15 +69,14 @@ object WhatsAppGatewayService {
             cleanDigits.length == 12 && cleanDigits.startsWith("91") -> cleanDigits.takeLast(10)
             cleanDigits.length > 10 -> cleanDigits
             else -> return@withContext WhatsAppOtpResult.Error(
-                "Please enter a valid 10-digit mobile number.",
+                "Enter a valid 10-digit mobile number.",
                 isRetryable = false
             )
         }
 
-        val messageText = "🛺 *AutoSaathi Driver Login*\n\n" +
-            "Your login verification code is: *${otpCode}*\n\n" +
-            "This code is valid for 10 minutes.\n" +
-            "Do not share this code with anyone for your safety."
+        val messageText = "*AutoSaathi Verification*\n\n" +
+            "Your verification code is: *${otpCode}*\n\n" +
+            "Valid for 10 minutes. Do not share this code."
 
         val payload = WhatsAppOtpSendPayload(
             number = formattedNumber,
@@ -100,11 +99,11 @@ object WhatsAppGatewayService {
             }.getOrNull()
 
             if (parsedOk != null && !parsedOk.first) {
-                val err = parsedOk.second ?: "Failed to deliver OTP to WhatsApp."
+                val err = parsedOk.second ?: "Unable to send verification code. Please try again."
                 return@withContext WhatsAppOtpResult.Error(err, isRetryable = true)
             }
 
-            return@withContext WhatsAppOtpResult.Success("Verification code sent to WhatsApp.")
+            return@withContext WhatsAppOtpResult.Success("Verification code sent.")
         }
 
         // Fallback: If /otp/send returned a transient issue, try direct /message/sendText/{instance}
@@ -114,15 +113,15 @@ object WhatsAppGatewayService {
         )
         val fallbackResult = postJson("/message/sendText/$DEFAULT_INSTANCE", json.encodeToString(fallbackPayload))
         if (fallbackResult.isSuccess) {
-            return@withContext WhatsAppOtpResult.Success("Verification code sent to WhatsApp.")
+            return@withContext WhatsAppOtpResult.Success("Verification code sent.")
         }
 
         val primaryEx = primaryResult.exceptionOrNull()
         val errorMsg = when (primaryEx) {
-            is UnknownHostException -> "No internet connection. Please connect and try again."
-            is SocketTimeoutException -> "WhatsApp gateway is waking up. Please tap resend in a few seconds."
+            is UnknownHostException -> "No internet connection. Please try again."
+            is SocketTimeoutException -> "Request timed out. Please resend the code."
             else -> primaryEx?.message?.takeIf { it.isNotBlank() }
-                ?: "Could not reach WhatsApp gateway. Please try again."
+                ?: "Unable to send verification code. Please try again."
         }
         WhatsAppOtpResult.Error(errorMsg, isRetryable = true)
     }

@@ -135,7 +135,7 @@ class SyncRepository(
     suspend fun checkDriverEligibility(phoneNumber: String): DriverEligibility = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
         if (clean.length != 10) {
-            return@withContext DriverEligibility.NotApproved("Please enter a valid 10-digit mobile number.")
+            return@withContext DriverEligibility.NotApproved("Enter a valid 10-digit mobile number.")
         }
         val email = "${clean}@autosaathi.in"
         val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
@@ -158,7 +158,7 @@ class SyncRepository(
                 msg.contains("failed to connect", ignoreCase = true) ||
                 msg.contains("unable to resolve host", ignoreCase = true)
             ) {
-                return@withContext DriverEligibility.NetworkError("Network connection issue. Please check your internet connection.")
+                return@withContext DriverEligibility.NetworkError("Unable to connect. Check your internet connection and try again.")
             }
             return@withContext DriverEligibility.NotRegistered
         }
@@ -186,13 +186,13 @@ class SyncRepository(
 
         if (sub?.isBlocked == true) {
             return@withContext DriverEligibility.NotApproved(
-                "Your driver account has been suspended or blocked by administrator. Please contact support."
+                "This account is suspended. Contact support for assistance."
             )
         }
 
         if (driver?.deletedAt != null) {
             return@withContext DriverEligibility.NotApproved(
-                "Your driver account is inactive. Please contact support to reactivate."
+                "This account is inactive. Contact support to reactivate."
             )
         }
 
@@ -210,8 +210,8 @@ class SyncRepository(
         vehicleNo: String = ""
     ): Result<String> = runCatching {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
-        require(clean.length == 10) { "Please enter a valid 10-digit mobile number" }
-        require(name.trim().isNotBlank()) { "Please enter your full name" }
+        require(clean.length == 10) { "Enter a valid 10-digit mobile number." }
+        require(name.trim().isNotBlank()) { "Enter your full name." }
 
         val email = "${clean}@autosaathi.in"
         val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
@@ -226,7 +226,7 @@ class SyncRepository(
 
         if (existingCheck.isSuccess) {
             runCatching { client.auth.signOut() }
-            error("A driver account already exists for +91 . Please sign in with WhatsApp OTP.")
+            error("An account already exists for +91 $clean. Please sign in instead.")
         }
 
         client.auth.signUpWith(Email) {
@@ -244,7 +244,7 @@ class SyncRepository(
                 this.email = email
                 this.password = secret
             }
-            client.auth.currentUserOrNull() ?: error("Driver registration failed. Please try again.")
+            client.auth.currentUserOrNull() ?: error("Registration failed. Please try again.")
         }
 
         val userId = user.id
@@ -281,7 +281,7 @@ class SyncRepository(
      */
     suspend fun signInWithPhone(phoneNumber: String, driverName: String = ""): Result<String> = runCatching {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
-        require(clean.length == 10) { "Valid 10-digit phone number is required" }
+        require(clean.length == 10) { "Enter a valid 10-digit mobile number." }
         val email = "${clean}@autosaathi.in"
         val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
 
@@ -293,12 +293,11 @@ class SyncRepository(
         }
 
         val userId = if (signInAttempt.isSuccess) {
-            client.auth.currentUserOrNull()?.id ?: error("Could not read authenticated user ID")
+            client.auth.currentUserOrNull()?.id ?: error("Unable to complete sign-in. Please try again.")
         } else {
-            error("Driver account not found. Please register as a driver first.")
+            error("No account found for this number. Please register first.")
         }
 
-        // Verify driver is approved (not blocked)
         val sub = runCatching {
             client.from("subscriptions").select {
                 filter { eq("driver_id", userId) }
@@ -307,7 +306,7 @@ class SyncRepository(
 
         if (sub?.isBlocked == true) {
             runCatching { client.auth.signOut() }
-            error("Your driver account is blocked or awaiting approval. Please contact administrator.")
+            error("This account is suspended. Contact support for assistance.")
         }
 
         prefs.setSession(userId, email)
