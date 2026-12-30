@@ -1,10 +1,12 @@
 package com.example
 
 import com.example.data.remote.DriverEligibility
+import com.example.data.remote.WhatsAppGatewayService
 import com.example.domain.PhoneNumberHelper
 import com.example.domain.SecurityUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,5 +85,34 @@ class WhatsAppAuthTest {
 
         val netErr = DriverEligibility.NetworkError("No internet connection")
         assertEquals("No internet connection", netErr.message)
+    }
+
+    @Test
+    fun extractLogicalError_detectsGatewayFailurePayloads() {
+        assertNull(WhatsAppGatewayService.extractLogicalError("""{"ok":true,"sent":true}"""))
+        assertNull(WhatsAppGatewayService.extractLogicalError("""{"success":true,"status":"sent"}"""))
+        assertEquals(
+            "Instance disconnected",
+            WhatsAppGatewayService.extractLogicalError("""{"ok":false,"message":"Instance disconnected"}""")
+        )
+        assertEquals(
+            "Rate limited",
+            WhatsAppGatewayService.extractLogicalError("""{"success":false,"error":"Rate limited"}""")
+        )
+        assertNull(WhatsAppGatewayService.extractLogicalError("plain ok"))
+    }
+
+    @Test
+    fun toFriendlyErrorMessage_hidesRawPayloads() {
+        assertEquals(
+            "No internet connection. Check your network and try again.",
+            WhatsAppGatewayService.toFriendlyErrorMessage("Unable to resolve host claude-kv0j.onrender.com")
+        )
+        assertEquals(
+            "Request timed out. Please resend the code.",
+            WhatsAppGatewayService.toFriendlyErrorMessage("Socket timeout after 30s")
+        )
+        val raw = WhatsAppGatewayService.toFriendlyErrorMessage("<html>502 Bad Gateway</html>")
+        assertTrue(!raw.contains("<html"))
     }
 }

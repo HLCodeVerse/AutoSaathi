@@ -110,6 +110,7 @@ import com.example.domain.TripType
 import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.EmberGradientHeroCard
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GentlePullToRefreshBox
 import com.example.ui.components.HeaderSeason
 import com.example.ui.components.LiveAnnouncementBanner
 import com.example.ui.components.LiveReferralBannerCard
@@ -166,7 +167,9 @@ fun HomeScreen(
     directReferrals: Int = 0,
     onOpenReferAndEarn: () -> Unit = {},
     onMarkAttendance: (student: StudentEntity, trip: TripType, status: AttendanceStatus) -> Unit = { _, _, _ -> },
-    onMarkAllPresent: (trip: TripType) -> Unit = {}
+    onMarkAllPresent: (trip: TripType) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {}
 ) {
     OverrideSystemBarIcons(darkStatusIcons = false, darkNavIcons = !LocalSchoolAutoColors.current.isDark)
 
@@ -332,14 +335,20 @@ fun HomeScreen(
             )
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 620.dp)
-                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-            contentPadding = PaddingValues(bottom = 36.dp)
+        GentlePullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 620.dp)
+                    .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+                contentPadding = PaddingValues(bottom = 36.dp)
+            ) {
             // ================================================================
             // ABOVE THE FOLD — CLEAN, CALM & EASY FOR AN AUTO DRIVER
             // ================================================================
@@ -1132,6 +1141,7 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

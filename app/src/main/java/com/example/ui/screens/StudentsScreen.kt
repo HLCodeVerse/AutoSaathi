@@ -79,6 +79,7 @@ import com.example.domain.SubscriptionEvaluation
 import com.example.ui.components.AnimatedAutoEmptyState
 import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.EditorialTopBar
+import com.example.ui.components.GentlePullToRefreshBox
 import com.example.ui.components.PastelKpiCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.SubscriptionReadOnlyBanner
@@ -116,7 +117,9 @@ fun StudentsScreen(
     defaultBillingMode: BillingCycleMode = BillingCycleMode.CALENDAR_MONTH,
     onAddCustomClass: (String) -> Unit = {},
     onAddCustomLocation: (String) -> Unit = {},
-    currentMonthLedger: List<InvoiceLedgerRow> = emptyList()
+    currentMonthLedger: List<InvoiceLedgerRow> = emptyList(),
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -201,13 +204,19 @@ fun StudentsScreen(
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 680.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        GentlePullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
         ) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // 1. Clean Editorial Top Bar (distinct from Home's curved brand hero)
             item {
                 EditorialTopBar(
@@ -606,6 +615,7 @@ fun StudentsScreen(
                         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.green, modifier = Modifier.size(18.dp))
                     }
                 }
+            }
             }
         }
     }

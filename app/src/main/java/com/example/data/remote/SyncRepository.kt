@@ -103,115 +103,155 @@ class SyncRepository(
         return client.auth.currentSessionOrNull()?.accessToken?.takeIf { it.isNotBlank() }
     }
 
-    suspend fun signIn(emailInput: String, passwordInput: String): Result<String> = runCatching {
-        val cleanEmail = emailInput.trim()
-        client.auth.signInWith(Email) {
-            email = cleanEmail
-            password = passwordInput
+    suspend fun signIn(emailInput: String, passwordInput: String): Result<String> {
+        if (!isNetworkAvailable()) {
+            return Result.failure(IllegalStateException("No internet connection. Please connect and try again."))
         }
-        val userId = client.auth.currentUserOrNull()?.id
-            ?: error("Could not read authenticated user ID")
-        prefs.setSession(userId, cleanEmail)
-        val existing = dao.getDriver(userId)
-        if (existing == null) {
-            val now = MoneyAndDates.nowMs()
-            val lang = prefs.current().language.code
-            dao.upsertDriver(
-                DriverEntity(
-                    id = userId,
-                    name = "",
-                    phone = "",
-                    vehicleNo = "",
-                    upiId = "",
-                    language = lang,
-                    createdAt = now,
-                    updatedAt = now
+        return runCatching {
+            val cleanEmail = emailInput.trim()
+            client.auth.signInWith(Email) {
+                email = cleanEmail
+                password = passwordInput
+            }
+            val userId = client.auth.currentUserOrNull()?.id
+                ?: error("Could not read authenticated user ID")
+            prefs.setSession(userId, cleanEmail)
+            val existing = dao.getDriver(userId)
+            if (existing == null) {
+                val now = MoneyAndDates.nowMs()
+                val lang = prefs.current().language.code
+                dao.upsertDriver(
+                    DriverEntity(
+                        id = userId,
+                        name = "",
+                        phone = "",
+                        vehicleNo = "",
+                        upiId = "",
+                        language = lang,
+                        createdAt = now,
+                        updatedAt = now
+                    )
                 )
-            )
+            }
+            // Ensure driver row exists on Supabase immediately (fixes NOT_A_DRIVER for new & existing users)
+            if (isNetworkAvailable()) {
+                runCatching { ensureDriverRowSynced(forceCheck = true) }
+                runCatching { syncAll(userId) }
+            }
+            userId
+        }.recoverCatching { ex ->
+            throw IllegalStateException(friendlyAuthError(ex, "Unable to sign in. Please check your credentials and try again."))
         }
-        // Ensure driver row exists on Supabase immediately (fixes NOT_A_DRIVER for new & existing users)
-        if (isNetworkAvailable()) {
-            runCatching { ensureDriverRowSynced(forceCheck = true) }
-            runCatching { syncAll(userId) }
+    }
+
+    private fun isNetworkException(ex: Throwable?): Boolean {
+        val msg = ex?.message.orEmpty()
+        return ex is java.net.UnknownHostException ||
+            ex is java.net.ConnectException ||
+            ex is java.net.SocketTimeoutException ||
+            ex is io.ktor.client.plugins.HttpRequestTimeoutException ||
+            msg.contains("timeout", ignoreCase = true) ||
+            msg.contains("failed to connect", ignoreCase = true) ||
+            msg.contains("unable to resolve host", ignoreCase = true) ||
+            msg.contains("no address associated", ignoreCase = true)
+    }
+
+    private fun friendlyAuthError(ex: Throwable?, fallback: String): String {
+        if (isNetworkException(ex)) {
+            return "Unable to connect. Check your internet connection and try again."
         }
-        userId
+        val msg = ex?.message.orEmpty()
+        val lower = msg.lowercase()
+        return when {
+            lower.contains("invalid login credentials") || lower.contains("invalid_credentials") ->
+                "Incorrect email or password."
+            lower.contains("user already registered") || lower.contains("already been registered") || lower.contains("already exists") ->
+                "An account already exists. Please sign in instead."
+            lower.contains("email not confirmed") ->
+                "Please verify your email address before signing in."
+            lower.contains("rate limit") || lower.contains("too many requests") ->
+                "Too many attempts. Please wait a moment and try again."
+            msg.isBlank() || msg.length > 140 || msg.startsWith("{") -> fallback
+            else -> msg
+        }
+    }
+
+    private suspend fun clearProbeSessionQuietly() {
+        runCatching { client.auth.signOut(SignOutScope.LOCAL) }
+        runCatching { SupabaseClientProvider.clearSavedSession() }
     }
 
     /**
      * Checks if a driver account exists for the given mobile number and verifies approval status.
-     * Unregistered or blocked drivers are blocked from receiving OTPs.
+     * Unregistered or blocked drivers are blocked from receiving verification codes.
      */
     suspend fun checkDriverEligibility(phoneNumber: String): DriverEligibility = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
         if (clean.length != 10) {
             return@withContext DriverEligibility.NotApproved("Enter a valid 10-digit mobile number.")
         }
+        if (!isNetworkAvailable()) {
+            return@withContext DriverEligibility.NetworkError("No internet connection. Check your network and try again.")
+        }
         val email = "${clean}@autosaathi.in"
         val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
 
-        val signInAttempt = runCatching {
-            client.auth.signInWith(Email) {
-                this.email = email
-                this.password = secret
+        isSigningOut = true
+        try {
+            val signInAttempt = runCatching {
+                client.auth.signInWith(Email) {
+                    this.email = email
+                    this.password = secret
+                }
             }
-        }
 
-        if (signInAttempt.isFailure) {
-            val ex = signInAttempt.exceptionOrNull()
-            val msg = ex?.message.orEmpty()
-            if (ex is java.net.UnknownHostException ||
-                ex is java.net.ConnectException ||
-                ex is java.net.SocketTimeoutException ||
-                ex is io.ktor.client.plugins.HttpRequestTimeoutException ||
-                msg.contains("timeout", ignoreCase = true) ||
-                msg.contains("failed to connect", ignoreCase = true) ||
-                msg.contains("unable to resolve host", ignoreCase = true)
-            ) {
-                return@withContext DriverEligibility.NetworkError("Unable to connect. Check your internet connection and try again.")
+            if (signInAttempt.isFailure) {
+                val ex = signInAttempt.exceptionOrNull()
+                if (isNetworkException(ex)) {
+                    return@withContext DriverEligibility.NetworkError("Unable to connect. Check your internet connection and try again.")
+                }
+                return@withContext DriverEligibility.NotRegistered
             }
-            return@withContext DriverEligibility.NotRegistered
+
+            val userId = client.auth.currentUserOrNull()?.id
+                ?: return@withContext DriverEligibility.NotRegistered
+
+            val sub = runCatching {
+                client.from("subscriptions").select {
+                    filter { eq("driver_id", userId) }
+                }.decodeList<RemoteSubscription>().firstOrNull()
+            }.getOrNull()
+
+            val driver = runCatching {
+                client.from("drivers").select {
+                    filter { eq("id", userId) }
+                }.decodeList<RemoteDriver>().firstOrNull()
+            }.getOrNull()
+
+            if (sub?.isBlocked == true) {
+                return@withContext DriverEligibility.NotApproved(
+                    "This account is suspended. Contact support for assistance."
+                )
+            }
+
+            if (driver?.deletedAt != null) {
+                return@withContext DriverEligibility.NotApproved(
+                    "This account is inactive. Contact support to reactivate."
+                )
+            }
+
+            val resolvedName = driver?.name.orEmpty()
+            DriverEligibility.Approved(userId, resolvedName)
+        } finally {
+            // Always clear probe session locally so the driver isn't signed in before OTP verification
+            clearProbeSessionQuietly()
+            isSigningOut = false
         }
-
-        val userId = client.auth.currentUserOrNull()?.id
-        if (userId == null) {
-            runCatching { client.auth.signOut() }
-            return@withContext DriverEligibility.NotRegistered
-        }
-
-        val sub = runCatching {
-            client.from("subscriptions").select {
-                filter { eq("driver_id", userId) }
-            }.decodeList<RemoteSubscription>().firstOrNull()
-        }.getOrNull()
-
-        val driver = runCatching {
-            client.from("drivers").select {
-                filter { eq("id", userId) }
-            }.decodeList<RemoteDriver>().firstOrNull()
-        }.getOrNull()
-
-        // Sign out probe session immediately so the driver is not authenticated until OTP is verified
-        runCatching { client.auth.signOut() }
-
-        if (sub?.isBlocked == true) {
-            return@withContext DriverEligibility.NotApproved(
-                "This account is suspended. Contact support for assistance."
-            )
-        }
-
-        if (driver?.deletedAt != null) {
-            return@withContext DriverEligibility.NotApproved(
-                "This account is inactive. Contact support to reactivate."
-            )
-        }
-
-        val resolvedName = driver?.name.orEmpty()
-        DriverEligibility.Approved(userId, resolvedName)
     }
 
     /**
      * Registers a new driver account with phone number, name, and vehicle number.
-     * Initializes the driver's profile in the database so they can subsequently log in via WhatsApp OTP.
+     * Creates the Supabase auth user and persists the driver's row in `autosaathi.drivers`.
      */
     suspend fun registerDriverWithPhone(
         name: String,
@@ -220,77 +260,107 @@ class SyncRepository(
     ): Result<String> = runCatching {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
         require(clean.length == 10) { "Enter a valid 10-digit mobile number." }
-        require(name.trim().isNotBlank()) { "Enter your full name." }
+        val cleanName = name.trim()
+        require(cleanName.isNotBlank()) { "Enter your full name." }
+        if (!isNetworkAvailable()) {
+            error("No internet connection. Check your network and try again.")
+        }
 
         val email = "${clean}@autosaathi.in"
         val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
+        val cleanVehicle = vehicleNo.trim().uppercase()
 
-        // Verify if account already exists
-        val existingCheck = runCatching {
-            client.auth.signInWith(Email) {
-                this.email = email
-                this.password = secret
+        isSigningOut = true
+        try {
+            // Check if account already exists before attempting sign-up
+            val existingCheck = runCatching {
+                client.auth.signInWith(Email) {
+                    this.email = email
+                    this.password = secret
+                }
             }
-        }
 
-        if (existingCheck.isSuccess) {
-            runCatching { client.auth.signOut() }
-            error("An account already exists for +91 $clean. Please sign in instead.")
-        }
-
-        client.auth.signUpWith(Email) {
-            this.email = email
-            this.password = secret
-            data = kotlinx.serialization.json.buildJsonObject {
-                put("name", kotlinx.serialization.json.JsonPrimitive(name.trim()))
-                put("phone", kotlinx.serialization.json.JsonPrimitive(clean))
-                put("vehicle_no", kotlinx.serialization.json.JsonPrimitive(vehicleNo.trim()))
+            if (existingCheck.isSuccess) {
+                error("An account already exists for +91 $clean. Please sign in instead.")
+            } else if (isNetworkException(existingCheck.exceptionOrNull())) {
+                error("Unable to connect. Check your internet connection and try again.")
             }
-        }
 
-        val user = client.auth.currentUserOrNull() ?: run {
-            client.auth.signInWith(Email) {
-                this.email = email
-                this.password = secret
+            val signUpAttempt = runCatching {
+                client.auth.signUpWith(Email) {
+                    this.email = email
+                    this.password = secret
+                    data = kotlinx.serialization.json.buildJsonObject {
+                        put("name", kotlinx.serialization.json.JsonPrimitive(cleanName))
+                        put("phone", kotlinx.serialization.json.JsonPrimitive(clean))
+                        put("vehicle_no", kotlinx.serialization.json.JsonPrimitive(cleanVehicle))
+                    }
+                }
             }
-            client.auth.currentUserOrNull() ?: error("Registration failed. Please try again.")
-        }
+            if (signUpAttempt.isFailure) {
+                val ex = signUpAttempt.exceptionOrNull()
+                val lower = ex?.message.orEmpty().lowercase()
+                if (lower.contains("already registered") || lower.contains("already exists")) {
+                    error("An account already exists for +91 $clean. Please sign in instead.")
+                }
+                error(friendlyAuthError(ex, "Registration failed. Please try again."))
+            }
 
-        val userId = user.id
-        val now = MoneyAndDates.nowMs()
-        val lang = prefs.current().language.code
+            val user = client.auth.currentUserOrNull() ?: run {
+                val fallbackSignIn = runCatching {
+                    client.auth.signInWith(Email) {
+                        this.email = email
+                        this.password = secret
+                    }
+                }
+                if (fallbackSignIn.isFailure) {
+                    error(friendlyAuthError(fallbackSignIn.exceptionOrNull(), "Registration failed. Please try again."))
+                }
+                client.auth.currentUserOrNull() ?: error("Registration failed. Please try again.")
+            }
 
-        dao.upsertDriver(
-            DriverEntity(
+            val userId = user.id
+            val now = MoneyAndDates.nowMs()
+            val lang = prefs.current().language.code
+
+            val localDriver = DriverEntity(
                 id = userId,
-                name = name.trim(),
+                name = cleanName,
                 phone = clean,
-                vehicleNo = vehicleNo.trim(),
+                vehicleNo = cleanVehicle,
                 upiId = "",
                 language = lang,
                 createdAt = now,
                 updatedAt = now
             )
-        )
+            dao.upsertDriver(localDriver)
 
-        if (isNetworkAvailable()) {
-            runCatching { ensureDriverRowSynced(forceCheck = true) }
-            runCatching { refreshSubscriptionAndServerTime(userId) }
+            if (isNetworkAvailable()) {
+                // Directly upsert using the newly authenticated signup session (prefs.driverId is still null here)
+                runCatching {
+                    ensureDriverRowSynced(forceCheck = true, allowActiveAuthSession = true)
+                }
+                runCatching { refreshSubscriptionAndServerTime(userId) }
+            }
+
+            userId
+        } finally {
+            // Always clear signup session so driver completes OTP verification to sign in
+            clearProbeSessionQuietly()
+            isSigningOut = false
         }
-
-        // Sign out after registration so driver verifies via WhatsApp OTP on login
-        runCatching { client.auth.signOut() }
-
-        userId
     }
 
     /**
-     * Authenticates an already-registered driver using their verified WhatsApp phone number.
+     * Authenticates an already-registered driver using their verified mobile number.
      * Refuses entry if driver is not registered or is blocked.
      */
     suspend fun signInWithPhone(phoneNumber: String, driverName: String = ""): Result<String> = runCatching {
         val clean = com.example.domain.PhoneNumberHelper.normalizeTo10Digits(phoneNumber)
         require(clean.length == 10) { "Enter a valid 10-digit mobile number." }
+        if (!isNetworkAvailable()) {
+            error("No internet connection. Check your network and try again.")
+        }
         val email = "${clean}@autosaathi.in"
         val secret = com.example.domain.SecurityUtils.derivePhoneSecret(clean)
 
@@ -304,6 +374,10 @@ class SyncRepository(
         val userId = if (signInAttempt.isSuccess) {
             client.auth.currentUserOrNull()?.id ?: error("Unable to complete sign-in. Please try again.")
         } else {
+            val ex = signInAttempt.exceptionOrNull()
+            if (isNetworkException(ex)) {
+                error("Unable to connect. Check your internet connection and try again.")
+            }
             error("No account found for this number. Please register first.")
         }
 
@@ -314,22 +388,38 @@ class SyncRepository(
         }.getOrNull()
 
         if (sub?.isBlocked == true) {
-            runCatching { client.auth.signOut() }
+            clearProbeSessionQuietly()
             error("This account is suspended. Contact support for assistance.")
+        }
+
+        val remoteDriver = runCatching {
+            client.from("drivers").select {
+                filter { eq("id", userId) }
+            }.decodeList<RemoteDriver>().firstOrNull()
+        }.getOrNull()
+
+        if (remoteDriver?.deletedAt != null) {
+            clearProbeSessionQuietly()
+            error("This account is inactive. Contact support to reactivate.")
         }
 
         prefs.setSession(userId, email)
         val existing = dao.getDriver(userId)
         val now = MoneyAndDates.nowMs()
         val lang = prefs.current().language.code
-        val resolvedName = driverName.trim().ifBlank { existing?.name?.ifBlank { "Auto Driver" } ?: "Auto Driver" }
+        val resolvedName = remoteDriver?.name?.takeIf { it.isNotBlank() }
+            ?: driverName.trim().ifBlank { existing?.name?.ifBlank { "Auto Driver" } ?: "Auto Driver" }
+        val resolvedVehicle = remoteDriver?.vehicleNo?.takeIf { it.isNotBlank() }
+            ?: existing?.vehicleNo.orEmpty()
+        val resolvedUpi = remoteDriver?.upiId?.takeIf { it.isNotBlank() }
+            ?: existing?.upiId.orEmpty()
         dao.upsertDriver(
             DriverEntity(
                 id = userId,
                 name = resolvedName,
-                phone = clean,
-                vehicleNo = existing?.vehicleNo.orEmpty(),
-                upiId = existing?.upiId.orEmpty(),
+                phone = remoteDriver?.phone?.takeIf { it.isNotBlank() } ?: clean,
+                vehicleNo = resolvedVehicle,
+                upiId = resolvedUpi,
                 language = lang,
                 createdAt = existing?.createdAt ?: now,
                 updatedAt = now
@@ -337,22 +427,30 @@ class SyncRepository(
         )
         if (isNetworkAvailable()) {
             runCatching { ensureDriverRowSynced(forceCheck = true) }
-            runCatching { syncAll(userId) }
+            runCatching { syncAll(userId, silent = true) }
         }
         userId
     }
 
     suspend fun signUp(nameInput: String, emailInput: String, passwordInput: String): Result<String> = runCatching {
+        if (!isNetworkAvailable()) {
+            error("No internet connection. Check your network and try again.")
+        }
         val cleanEmail = emailInput.trim()
-        client.auth.signUpWith(Email) {
-            email = cleanEmail
-            password = passwordInput
-            data = kotlinx.serialization.json.buildJsonObject {
-                put("name", kotlinx.serialization.json.JsonPrimitive(nameInput.trim()))
+        val signUpAttempt = runCatching {
+            client.auth.signUpWith(Email) {
+                email = cleanEmail
+                password = passwordInput
+                data = kotlinx.serialization.json.buildJsonObject {
+                    put("name", kotlinx.serialization.json.JsonPrimitive(nameInput.trim()))
+                }
             }
         }
+        if (signUpAttempt.isFailure) {
+            error(friendlyAuthError(signUpAttempt.exceptionOrNull(), "Unable to create account. Please try again."))
+        }
         val userId = client.auth.currentUserOrNull()?.id
-            ?: error("Account created! Please verify your email if required, then sign in.")
+            ?: error("Account created. Verify your email if required, then sign in.")
         prefs.setSession(userId, cleanEmail)
         val now = MoneyAndDates.nowMs()
         val lang = prefs.current().language.code
@@ -379,9 +477,12 @@ class SyncRepository(
      * Guarantees the authenticated user has a matching row in `autosaathi.drivers`.
      * Only inserts/upserts if missing on Supabase so newer server profile edits are never overwritten.
      */
-    suspend fun ensureDriverRowSynced(forceCheck: Boolean = false): Result<Boolean> = runCatching {
+    suspend fun ensureDriverRowSynced(
+        forceCheck: Boolean = false,
+        allowActiveAuthSession: Boolean = false
+    ): Result<Boolean> = runCatching {
         if (!isNetworkAvailable()) return@runCatching false
-        if (!ensureActiveSession()) return@runCatching false
+        if (!allowActiveAuthSession && !ensureActiveSession()) return@runCatching false
         val user = client.auth.currentUserOrNull() ?: client.auth.currentSessionOrNull()?.user
         val authUid = user?.id ?: return@runCatching false
         if (!forceCheck && driverRowConfirmedForUid == authUid) return@runCatching true
@@ -394,11 +495,17 @@ class SyncRepository(
             val metaName = runCatching {
                 user?.userMetadata?.get("name")?.jsonPrimitive?.content?.trim()
             }.getOrNull().orEmpty()
+            val metaPhone = runCatching {
+                user?.userMetadata?.get("phone")?.jsonPrimitive?.content?.trim()
+            }.getOrNull().orEmpty()
+            val metaVehicle = runCatching {
+                user?.userMetadata?.get("vehicle_no")?.jsonPrimitive?.content?.trim()
+            }.getOrNull().orEmpty()
             val created = DriverEntity(
                 id = authUid,
                 name = metaName,
-                phone = "",
-                vehicleNo = "",
+                phone = metaPhone,
+                vehicleNo = metaVehicle,
                 upiId = "",
                 language = prefs.current().language.code,
                 createdAt = now,

@@ -95,6 +95,7 @@ import com.example.ui.components.AnimatedMoneyText
 import com.example.ui.components.AutoSaathiCard
 import com.example.ui.components.BigPrimaryButton
 import com.example.ui.components.EditorialTopBar
+import com.example.ui.components.GentlePullToRefreshBox
 import com.example.ui.components.PercentPill
 import com.example.ui.components.ReceiptTickMark
 import com.example.ui.components.StatusPill
@@ -131,7 +132,9 @@ fun FeesScreen(
     onOpenReminders: () -> Unit,
     onOpenSubscription: () -> Unit,
     allowQrShare: Boolean = true,
-    customAppName: String = ""
+    customAppName: String = "",
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -209,15 +212,21 @@ fun FeesScreen(
                     }
                 }
             )
-            LazyColumn(
+            GentlePullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier
-                    .widthIn(max = 680.dp)
-                    .align(Alignment.CenterHorizontally)
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentAlignment = Alignment.TopCenter
             ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 item {
                     SubscriptionReadOnlyBanner(eval = subscriptionEval, onOpenSubscription = onOpenSubscription)
                 }
@@ -648,6 +657,7 @@ fun FeesScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

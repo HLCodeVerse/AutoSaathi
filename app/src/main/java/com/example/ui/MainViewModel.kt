@@ -151,12 +151,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val phoneAuthError = MutableStateFlow<String?>(null)
     val phoneAuthSuccessNotice = MutableStateFlow<String?>(null)
     val phoneAuthNotRegistered = MutableStateFlow(false)
+    val phoneRegistrationTick = MutableStateFlow(0)
     val otpCooldownSeconds = MutableStateFlow(0)
     private var currentActiveOtp: String? = null
     private var otpExpiresAtMs: Long = 0L
     private var otpCooldownJob: Job? = null
 
     private val _isSyncing = MutableStateFlow(false)
+    private val _isPullRefreshing = MutableStateFlow(false)
+    val isPullRefreshing: StateFlow<Boolean> = _isPullRefreshing.asStateFlow()
     private val _isOnline = MutableStateFlow(syncRepo.isNetworkAvailable())
     private val _plansLoading = MutableStateFlow(false)
     val plansLoading: StateFlow<Boolean> = _plansLoading.asStateFlow()
@@ -762,50 +765,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         phoneAuthNotRegistered.value = false
 
         viewModelScope.launch {
-            when (val eligibility = syncRepo.checkDriverEligibility(clean)) {
-                is com.example.data.remote.DriverEligibility.NotRegistered -> {
-                    phoneAuthBusy.value = false
-                    phoneAuthNotRegistered.value = true
-                    phoneAuthError.value = "No account found for this number. Register to continue."
-                    return@launch
-                }
-                is com.example.data.remote.DriverEligibility.NotApproved -> {
-                    phoneAuthBusy.value = false
-                    phoneAuthNotRegistered.value = false
-                    phoneAuthError.value = eligibility.message
-                    return@launch
-                }
-                is com.example.data.remote.DriverEligibility.NetworkError -> {
-                    phoneAuthBusy.value = false
-                    phoneAuthError.value = eligibility.message
-                    return@launch
-                }
-                is com.example.data.remote.DriverEligibility.Approved -> {
-                    val resolvedName = eligibility.driverName.ifBlank { driverName.trim() }
-                    val generatedOtp = com.example.domain.SecurityUtils.generateSecureOtp()
+            try {
+                when (val eligibility = syncRepo.checkDriverEligibility(clean)) {
+                    is com.example.data.remote.DriverEligibility.NotRegistered -> {
+                        phoneAuthNotRegistered.value = true
+                        phoneAuthError.value = "No account found for this number. Register to continue."
+                    }
+                    is com.example.data.remote.DriverEligibility.NotApproved -> {
+                        phoneAuthNotRegistered.value = false
+                        phoneAuthError.value = eligibility.message
+                    }
+                    is com.example.data.remote.DriverEligibility.NetworkError -> {
+                        phoneAuthError.value = eligibility.message
+                    }
+                    is com.example.data.remote.DriverEligibility.Approved -> {
+                        val resolvedName = eligibility.driverName.ifBlank { driverName.trim() }
+                        val generatedOtp = com.example.domain.SecurityUtils.generateSecureOtp()
 
-                    val result = com.example.data.remote.WhatsAppGatewayService.sendOtp(
-                        rawPhoneNumber = clean,
-                        otpCode = generatedOtp,
-                        brand = "AutoSaathi"
-                    )
+                        val result = com.example.data.remote.WhatsAppGatewayService.sendOtp(
+                            rawPhoneNumber = clean,
+                            otpCode = generatedOtp,
+                            brand = "AutoSaathi"
+                        )
 
-                    phoneAuthBusy.value = false
-                    when (result) {
-                        is com.example.data.remote.WhatsAppOtpResult.Success -> {
-                            currentActiveOtp = generatedOtp
-                            otpExpiresAtMs = System.currentTimeMillis() + 10 * 60 * 1000L
-                            pendingPhone.value = clean
-                            pendingDriverName.value = resolvedName
-                            phoneAuthStep.value = PhoneAuthStep.VERIFY_OTP
-                            startOtpCooldown(45)
-                            phoneAuthSuccessNotice.value = "Verification code sent to +91 $clean."
-                        }
-                        is com.example.data.remote.WhatsAppOtpResult.Error -> {
-                            phoneAuthError.value = result.message
+                        when (result) {
+                            is com.example.data.remote.WhatsAppOtpResult.Success -> {
+                                currentActiveOtp = generatedOtp
+                                otpExpiresAtMs = System.currentTimeMillis() + 10 * 60 * 1000L
+                                pendingPhone.value = clean
+                                pendingDriverName.value = resolvedName
+                                phoneAuthStep.value = PhoneAuthStep.VERIFY_OTP
+                                startOtpCooldown(45)
+                                phoneAuthSuccessNotice.value = "Verification code sent to +91 $clean."
+                            }
+                            is com.example.data.remote.WhatsAppOtpResult.Error -> {
+                                phoneAuthError.value = result.message
+                            }
                         }
                     }
                 }
+            } catch (t: Throwable) {
+                phoneAuthError.value = "Unable to send verification code. Please try again."
+            } finally {
+                phoneAuthBusy.value = false
             }
         }
     }
@@ -827,17 +829,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         phoneAuthSuccessNotice.value = null
 
         viewModelScope.launch {
-            syncRepo.registerDriverWithPhone(name, clean, vehicleNo)
-                .onSuccess {
-                    phoneAuthNotRegistered.value = false
-                    pendingPhone.value = clean
-                    pendingDriverName.value = name.trim()
-                    phoneAuthSuccessNotice.value = "Account created. Sign in with your mobile number to continue."
-                }
-                .onFailure {
-                    phoneAuthError.value = it.message ?: "Registration failed. Please try again."
-                }
-            phoneAuthBusy.value = false
+            try {
+                syncRepo.registerDriverWithPhone(name, clean, vehicleNo)
+                    .onSuccess {
+                        phoneAuthNotRegistered.value = false
+                        pendingPhone.value = clean
+                        pendingDriverName.value = name.trim()
+                        phoneAuthSuccessNotice.value = "Account created for +91 $clean. Tap Continue to verify and sign in."
+                        phoneRegistrationTick.value += 1
+                    }
+                    .onFailure {
+                        phoneAuthError.value = it.message ?: "Registration failed. Please try again."
+                    }
+            } finally {
+                phoneAuthBusy.value = false
+            }
         }
     }
 
@@ -866,27 +872,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         phoneAuthError.value = null
 
         viewModelScope.launch {
-            val phone = pendingPhone.value
-            val name = pendingDriverName.value
-            syncRepo.signInWithPhone(phone, name)
-                .onSuccess {
-                    _pinUnlocked.value = true
-                    phoneAuthStep.value = PhoneAuthStep.ENTER_PHONE
-                    currentActiveOtp = null
-                    otpCooldownJob?.cancel()
-                    otpCooldownSeconds.value = 0
-                    ensureLiveSyncRunning()
-                    SyncWorker.enqueueImmediate(app)
-                }
-                .onFailure {
-                    phoneAuthError.value = it.message ?: "Sign-in failed. Please try again."
-                }
-            phoneAuthBusy.value = false
+            try {
+                val phone = pendingPhone.value
+                val name = pendingDriverName.value
+                syncRepo.signInWithPhone(phone, name)
+                    .onSuccess {
+                        _pinUnlocked.value = true
+                        phoneAuthStep.value = PhoneAuthStep.ENTER_PHONE
+                        currentActiveOtp = null
+                        otpCooldownJob?.cancel()
+                        otpCooldownSeconds.value = 0
+                        ensureLiveSyncRunning()
+                        SyncWorker.enqueueImmediate(app)
+                    }
+                    .onFailure {
+                        phoneAuthError.value = it.message ?: "Sign-in failed. Please try again."
+                    }
+            } finally {
+                phoneAuthBusy.value = false
+            }
         }
     }
 
     fun resendWhatsAppOtp() {
-        if (otpCooldownSeconds.value > 0) return
+        if (otpCooldownSeconds.value > 0 || phoneAuthBusy.value) return
         val phone = pendingPhone.value
         if (phone.isNotBlank()) {
             requestWhatsAppOtp(phone, pendingDriverName.value)
@@ -1375,6 +1384,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { if (!silent) toast("Synced successfully") }
                 .onFailure { if (!silent) toast("Could not sync right now — data is safe on this phone") }
             _isSyncing.value = false
+        }
+    }
+
+    /**
+     * Triggered exclusively by manual pull-to-refresh gestures.
+     * Never driven by background sync ticks so scrolling stays calm and uninterrupted.
+     */
+    fun refreshFromPull() {
+        val driverId = prefs.value.driverId ?: return
+        if (_isPullRefreshing.value) return
+        viewModelScope.launch {
+            _isPullRefreshing.value = true
+            val startedAt = SystemClock.elapsedRealtime()
+            try {
+                if (!syncRepo.isNetworkAvailable()) {
+                    _isOnline.value = false
+                    toast("Offline — showing saved data")
+                    return@launch
+                }
+                if (!_isSyncing.value) {
+                    _isSyncing.value = true
+                    try {
+                        val result = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                            val syncRes = syncRepo.syncAll(driverId, silent = true)
+                            refreshReferralAndWallet(silent = true)
+                            syncRes
+                        }
+                        if (result == null || result.isFailure) {
+                            toast("Couldn't refresh right now")
+                        }
+                    } finally {
+                        _isSyncing.value = false
+                    }
+                }
+            } finally {
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                if (elapsed < 450L) {
+                    delay(450L - elapsed)
+                }
+                _isPullRefreshing.value = false
+            }
         }
     }
 

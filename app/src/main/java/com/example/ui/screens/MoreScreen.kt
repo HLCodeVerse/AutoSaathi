@@ -102,6 +102,7 @@ import com.example.domain.SubscriptionEvaluation
 import com.example.domain.SyncStatusState
 import com.example.ui.components.DriverProfileEditDialog
 import com.example.ui.components.EditorialTopBar
+import com.example.ui.components.GentlePullToRefreshBox
 import com.example.ui.components.ObsidianPillButton
 import com.example.ui.components.PlanDetailsHighlightCard
 import com.example.ui.theme.LocalSchoolAutoColors
@@ -165,7 +166,9 @@ fun MoreScreen(
     onOpenReferAndEarn: () -> Unit = {},
     entitlements: PlanEntitlements? = null,
     onDownloadUpdate: (AppUpdateInfo) -> Unit = {},
-    onInstallUpdate: (File) -> Unit = {}
+    onInstallUpdate: (File) -> Unit = {},
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -239,15 +242,21 @@ fun MoreScreen(
                 showBrandDot = true
             )
 
-            LazyColumn(
+            GentlePullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier
-                    .widthIn(max = 640.dp)
-                    .align(Alignment.CenterHorizontally)
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                contentAlignment = Alignment.TopCenter
             ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
                 // Minimal Profile Header + 2-Pill Status Row
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -661,6 +670,7 @@ fun MoreScreen(
                 }
 
                 item { Spacer(Modifier.height(6.dp)) }
+                }
             }
         }
     }

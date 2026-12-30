@@ -105,6 +105,7 @@ import com.example.ui.UndoAttendanceAction
 import com.example.ui.components.AnimatedAutoEmptyState
 import com.example.ui.components.CheckmarkConfettiOverlay
 import com.example.ui.components.EditorialTopBar
+import com.example.ui.components.GentlePullToRefreshBox
 import com.example.ui.components.SubscriptionReadOnlyBanner
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalReducedMotion
@@ -139,7 +140,9 @@ fun AttendanceScreen(
     onOpenSubscription: () -> Unit = {},
     guardians: List<GuardianEntity> = emptyList(),
     onDismissUndo: () -> Unit = {},
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {}
 ) {
     val s = LocalStrings.current
     val c = LocalSchoolAutoColors.current
@@ -271,16 +274,22 @@ fun AttendanceScreen(
                 }
             )
 
-            LazyColumn(
-                state = listState,
+            GentlePullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier
-                    .widthIn(max = 680.dp)
-                    .align(Alignment.CenterHorizontally)
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 84.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentAlignment = Alignment.TopCenter
             ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 84.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 // Read-only / expiry warning
                 if (subscriptionEval.isReadOnly || subscriptionEval.expiresSoon) {
                     item {
@@ -650,6 +659,7 @@ fun AttendanceScreen(
                             onOpenDetail = { onOpenStudentDetail(student.id) }
                         )
                     }
+                }
                 }
             }
         }

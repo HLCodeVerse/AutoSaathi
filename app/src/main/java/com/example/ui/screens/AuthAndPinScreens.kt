@@ -160,6 +160,7 @@ fun AuthScreen(
     phoneAuthError: String? = null,
     phoneAuthSuccessNotice: String? = null,
     phoneAuthNotRegistered: Boolean = false,
+    phoneRegistrationTick: Int = 0,
     otpCooldownSeconds: Int = 0,
     onRequestWhatsAppOtp: (String, String) -> Unit = { _, _ -> },
     onVerifyWhatsAppOtp: (String) -> Unit = {},
@@ -227,6 +228,17 @@ fun AuthScreen(
         }
     }
 
+    // Smoothly transition from Create Account -> Sign In with the registered number pre-filled
+    LaunchedEffect(phoneRegistrationTick) {
+        if (phoneRegistrationTick > 0) {
+            if (pendingPhone.length == 10) {
+                phoneInput = pendingPhone
+            }
+            otpInput = ""
+            phoneAuthMode = PhoneAuthMode.SIGN_IN
+        }
+    }
+
     val submitEmailAction = {
         focusManager.clearFocus()
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -256,8 +268,8 @@ fun AuthScreen(
     val hairlineArcColor = if (c.isDark) Color.White.copy(alpha = 0.05f) else Color(0xFFE7E7E2)
     val trackBg = if (c.isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFEBEBE6)
     val ctaBg = if (c.isDark) c.accent else c.obsidian
-    val ctaContent = Color.White
-    val arrowCircleBg = if (c.isDark) Color.White.copy(alpha = 0.22f) else c.accent
+    val ctaContent = if (c.isDark) c.onAccent else Color.White
+    val arrowCircleBg = if (c.isDark) c.onAccent.copy(alpha = 0.16f) else c.accent
     val positiveGreen = c.green
 
     Box(
@@ -450,8 +462,9 @@ fun AuthScreen(
                         )
                         Row(modifier = Modifier.fillMaxSize()) {
                             val isPhone = authMethod == AuthMethod.PHONE
+                            val activeTabText = if (c.isDark) c.onAccent else Color.White
                             val phoneTextColor by animateColorAsState(
-                                targetValue = if (isPhone) Color.White else muted,
+                                targetValue = if (isPhone) activeTabText else muted,
                                 animationSpec = tween(180),
                                 label = "phoneTabText"
                             )
@@ -496,7 +509,7 @@ fun AuthScreen(
 
                             val isEmail = authMethod == AuthMethod.EMAIL
                             val emailTextColor by animateColorAsState(
-                                targetValue = if (isEmail) Color.White else muted,
+                                targetValue = if (isEmail) activeTabText else muted,
                                 animationSpec = tween(180),
                                 label = "emailTabText"
                             )
@@ -591,8 +604,7 @@ fun AuthScreen(
                                     OutlinedTextField(
                                         value = phoneInput,
                                         onValueChange = { raw ->
-                                            val digits = raw.filter(Char::isDigit).take(10)
-                                            phoneInput = digits
+                                            phoneInput = PhoneNumberHelper.normalizeTo10Digits(raw)
                                             onClearPhoneError()
                                         },
                                         label = { Text("Mobile number") },
@@ -677,6 +689,33 @@ fun AuthScreen(
                                             .testTag("auth_reg_vehicle_input")
                                     )
 
+                                    AnimatedVisibility(visible = !phoneAuthSuccessNotice.isNullOrBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = positiveGreen.copy(alpha = if (c.isDark) 0.14f else 0.10f),
+                                            border = BorderStroke(1.dp, positiveGreen.copy(alpha = 0.30f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = positiveGreen,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    text = phoneAuthSuccessNotice.orEmpty(),
+                                                    color = positiveGreen,
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     AnimatedVisibility(visible = !phoneAuthError.isNullOrBlank()) {
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
@@ -745,7 +784,7 @@ fun AuthScreen(
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                                         contentDescription = null,
-                                                        tint = Color.White,
+                                                        tint = ctaContent,
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                 }
@@ -793,8 +832,7 @@ fun AuthScreen(
                                     OutlinedTextField(
                                         value = phoneInput,
                                         onValueChange = { raw ->
-                                            val digits = raw.filter(Char::isDigit).take(10)
-                                            phoneInput = digits
+                                            phoneInput = PhoneNumberHelper.normalizeTo10Digits(raw)
                                             onClearPhoneError()
                                         },
                                         label = { Text("Mobile number") },
@@ -1013,7 +1051,7 @@ fun AuthScreen(
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                                         contentDescription = null,
-                                                        tint = Color.White,
+                                                        tint = ctaContent,
                                                         modifier = Modifier.size(18.dp)
                                                     )
                                                 }
@@ -1091,7 +1129,10 @@ fun AuthScreen(
                                             )
                                         }
                                         Surface(
-                                            onClick = onBackToPhone,
+                                            onClick = {
+                                                otpInput = ""
+                                                onBackToPhone()
+                                            },
                                             shape = RoundedCornerShape(999.dp),
                                             color = c.accentSoft,
                                             modifier = Modifier
@@ -1235,7 +1276,7 @@ fun AuthScreen(
                                                 Icon(
                                                     imageVector = Icons.Rounded.CheckCircle,
                                                     contentDescription = null,
-                                                    tint = Color.White,
+                                                    tint = ctaContent,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             }

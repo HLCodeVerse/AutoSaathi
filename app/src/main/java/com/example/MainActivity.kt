@@ -199,6 +199,7 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                         val phoneAuthSuccessNotice by vm.phoneAuthSuccessNotice.collectAsStateWithLifecycle()
                         val phoneAuthNotRegistered by vm.phoneAuthNotRegistered.collectAsStateWithLifecycle()
                         val otpCooldownSeconds by vm.otpCooldownSeconds.collectAsStateWithLifecycle()
+                        val phoneRegistrationTick by vm.phoneRegistrationTick.collectAsStateWithLifecycle()
 
                         AuthScreen(
                             selectedLanguage = prefs.language,
@@ -215,6 +216,7 @@ class MainActivity : FragmentActivity(), PaymentResultWithDataListener {
                             phoneAuthSuccessNotice = phoneAuthSuccessNotice,
                             phoneAuthNotRegistered = phoneAuthNotRegistered,
                             otpCooldownSeconds = otpCooldownSeconds,
+                            phoneRegistrationTick = phoneRegistrationTick,
                             onRequestWhatsAppOtp = vm::requestWhatsAppOtp,
                             onVerifyWhatsAppOtp = vm::verifyWhatsAppOtp,
                             onResendWhatsAppOtp = vm::resendWhatsAppOtp,
@@ -331,6 +333,7 @@ private fun SchoolAutoShell(
     val planConfig by vm.planConfig.collectAsStateWithLifecycle()
     val subPayments by vm.subscriptionPayments.collectAsStateWithLifecycle()
     val syncStatus by vm.syncStatus.collectAsStateWithLifecycle()
+    val isPullRefreshing by vm.isPullRefreshing.collectAsStateWithLifecycle()
     val subEval by vm.subscriptionEval.collectAsStateWithLifecycle()
     val entitlements by vm.planEntitlements.collectAsStateWithLifecycle()
     val updateState by vm.updateState.collectAsStateWithLifecycle()
@@ -593,7 +596,9 @@ private fun SchoolAutoShell(
                     onOpenSubscription = { overlay = OverlayRoute.Subscription },
                     guardians = guardians,
                     onDismissUndo = vm::dismissUndoAttendance,
-                    onBack = { overlay = OverlayRoute.None }
+                    onBack = { overlay = OverlayRoute.None },
+                    isRefreshing = isPullRefreshing,
+                    onRefresh = vm::refreshFromPull
                 )
                 OverlayRoute.Search -> SearchScreen(
                     students = students,
@@ -900,7 +905,9 @@ private fun SchoolAutoShell(
                             directReferrals = referralInfo.directReferrals,
                             onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn },
                             onMarkAttendance = vm::markTodayAttendance,
-                            onMarkAllPresent = vm::markTodayAllPresent
+                            onMarkAllPresent = vm::markTodayAllPresent,
+                            isRefreshing = isPullRefreshing,
+                            onRefresh = vm::refreshFromPull
                         )
                         MainTab.ATTENDANCE -> AttendanceScreen(
                             students = students,
@@ -925,7 +932,9 @@ private fun SchoolAutoShell(
                             },
                             onOpenSubscription = { overlay = OverlayRoute.Subscription },
                             guardians = guardians,
-                            onDismissUndo = vm::dismissUndoAttendance
+                            onDismissUndo = vm::dismissUndoAttendance,
+                            isRefreshing = isPullRefreshing,
+                            onRefresh = vm::refreshFromPull
                         )
                         MainTab.FEES -> FeesScreen(
                             driver = driver,
@@ -942,7 +951,9 @@ private fun SchoolAutoShell(
                             onOpenReminders = { overlay = OverlayRoute.Reminders },
                             onOpenSubscription = { overlay = OverlayRoute.Subscription },
                             allowQrShare = entitlements.allowQrShare,
-                            customAppName = prefs.customAppName
+                            customAppName = prefs.customAppName,
+                            isRefreshing = isPullRefreshing,
+                            onRefresh = vm::refreshFromPull
                         )
                         MainTab.STUDENTS -> {
                             val mergedClasses = remember(prefs.adminClasses, prefs.driverCustomClasses) {
@@ -979,7 +990,9 @@ private fun SchoolAutoShell(
                                 defaultBillingMode = prefs.billingCycleMode,
                                 onAddCustomClass = vm::addDriverCustomClass,
                                 onAddCustomLocation = vm::addDriverCustomLocation,
-                                currentMonthLedger = currentMonthLedger
+                                currentMonthLedger = currentMonthLedger,
+                                isRefreshing = isPullRefreshing,
+                                onRefresh = vm::refreshFromPull
                             )
                         }
                         MainTab.MORE -> MoreScreen(
@@ -1049,7 +1062,9 @@ private fun SchoolAutoShell(
                             onOpenReferAndEarn = { overlay = OverlayRoute.ReferAndEarn },
                             entitlements = entitlements,
                             onDownloadUpdate = vm::downloadAndInstallUpdate,
-                            onInstallUpdate = vm::installDownloadedApk
+                            onInstallUpdate = vm::installDownloadedApk,
+                            isRefreshing = isPullRefreshing,
+                            onRefresh = vm::refreshFromPull
                         )
                     }
                     }
